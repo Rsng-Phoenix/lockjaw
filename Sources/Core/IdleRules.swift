@@ -1,6 +1,24 @@
 import Foundation
 
 /// Which real input restarts the auto-lock timer.
+/// Pausing auto-lock for a while, or until the owner resumes it. Manual locking still works.
+enum Pause {
+    /// "Until I turn it back on".
+    static let untilResumed = Date.distantFuture
+
+    static func isActive(until: Date?, now: Date) -> Bool {
+        guard let until else { return false }
+        return now < until
+    }
+
+    /// A typed number of minutes, if it is a whole number in the allowed range.
+    static func minutes(fromTyped text: String) -> Int? {
+        guard let value = Int(text.trimmingCharacters(in: .whitespaces)),
+              (1...Config.pauseMaxMinutes).contains(value) else { return nil }
+        return value
+    }
+}
+
 enum IdleRules {
     /// Always listened to; mouse movement is in the list too, but only counts when the
     /// owner's setting says so (see counts(_:mouseMovementCounts:)).

@@ -22,6 +22,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private lazy var settingsItem = NSMenuItem(title: "Settings…",
                                                action: #selector(openSettingsFromMenu),
                                                keyEquivalent: ",")
+    private lazy var howToItem = NSMenuItem(title: "How to Use \(Config.appName)",
+                                            action: #selector(openHowTo), keyEquivalent: "")
+    private lazy var updateItem = NSMenuItem(title: "Check for Updates…",
+                                             action: #selector(openUpdates), keyEquivalent: "")
+    /// Auto-lock is paused until then (Pause.untilResumed = until the owner resumes it).
+    /// Not saved: quitting or restarting the app ends a pause.
+    private var pausedUntil: Date?
+    private var autoLockPaused: Bool { Pause.isActive(until: pausedUntil, now: Date()) }
+    private lazy var pauseItem = NSMenuItem(title: "Pause Auto-Lock", action: nil, keyEquivalent: "")
+    private lazy var resumeItem = NSMenuItem(title: "Resume Auto-Lock", action: #selector(resumeAutoLock),
+                                             keyEquivalent: "")
+    private var howToWindow: NSWindow?
+    /// First start without a password: show the guide once Settings is closed.
+    private var howToAfterSettings = false
+    private var updateWindow: NSWindow?
+    private let updateModel = UpdateModel()
     private lazy var quitItem = NSMenuItem(title: "Quit \(Config.appName)…",
                                            action: #selector(askToQuit), keyEquivalent: "q")
     private lazy var lockItem = NSMenuItem(title: "Lock Now", action: #selector(lockFromMenu),
@@ -54,12 +70,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         settingsModel.onPasswordSaved = { [weak self] record in self?.lockController.record = record }
         settingsModel.onLockNow = { [weak self] in self?.lockNow(fromIdle: false) }
+        settingsModel.installedAppNames = { [weak self] in self?.lockController.appCatalog.installedNames ?? [] }
 
         idleWatcher.idleLimit = { [weak self] in
             // Not while Apple's Touch ID / password panel is open: locking would leave it on
             // screen, and its password box would take the keys the lock should hear.
             guard let self, self.lockController.state == .unlocked,
-                  self.lockController.canLock, !OwnerCheck.holdsAutoLock,
+                  self.lockController.canLock, !OwnerCheck.holdsAutoLock, !self.autoLockPaused,
                   !self.lockController.isPreviewing else { return nil }
             return self.settings.autoLockAfter
         }
@@ -78,7 +95,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
         if !Permissions.allGranted { Permissions.requestMissing() }
-        if lockController.record == nil || !Permissions.accessibility { openSettings() }
+        if lockController.record == nil || !Permissions.accessibility {
+            // First the setup; the guide follows when Settings closes, so it is never hidden.
+            howToAfterSettings = true
+            openSettings()
+        } else {
+            showHowToOnFirstStart()
+        }
     }
 
     // MARK: Locking
@@ -90,6 +113,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         OwnerCheck.cancel()
         settingsWindow?.close()
         quitWindow?.close()
+        howToWindow?.close()
+        updateWindow?.close()
         DispatchQueue.main.async { [weak self] in
             guard let self, let failure = self.lockController.lock() else { return }
             log.notice("lock.refused reason=\(String(describing: failure), privacy: .public)")
@@ -114,9 +139,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(.separator())
         lockItem.target = self
         menu.addItem(lockItem)
+        pauseItem.submenu = pauseMenu()
+        menu.addItem(pauseItem)
+        resumeItem.target = self
+        menu.addItem(resumeItem)
         menu.addItem(.separator())
         settingsItem.target = self
         menu.addItem(settingsItem)
+        howToItem.target = self
+        menu.addItem(howToItem)
+        updateItem.target = self
+        menu.addItem(updateItem)
+        menu.addItem(.separator())
         quitItem.target = self
         menu.addItem(quitItem)
         // Left click opens the menu; right click (or Control-click) locks at once.
@@ -145,16 +179,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func menuWillOpen(_ menu: NSMenu) {
         statusLine.title = statusText()
         lockItem.isEnabled = lockController.canLock && lockController.state == .unlocked
+        pauseItem.isHidden = autoLockPaused
+        resumeItem.isHidden = !autoLockPaused
+        pauseItem.isEnabled = lockController.state == .unlocked && settings.autoLock
+        resumeItem.isEnabled = lockController.state == .unlocked
         // Their windows hold password boxes, whose secure typing would hide keys from the
         // lock; a remote or scripted click can still open this menu while locked.
         settingsItem.isEnabled = lockController.state == .unlocked
         quitItem.isEnabled = lockController.state == .unlocked
+        howToItem.isEnabled = lockController.state == .unlocked
+        updateItem.isEnabled = lockController.state == .unlocked
     }
 
     private func statusText() -> String {
         if lockController.record == nil { return "Set a password to start" }
         if !Permissions.accessibility { return "Needs Accessibility permission" }
         if lockController.state == .locked { return "Locked" }
+        if settings.autoLock, let until = pausedUntil, autoLockPaused {
+            return until == Pause.untilResumed
+                ? "Unlocked · auto-lock paused until you resume it"
+                : "Unlocked · auto-lock paused until \(until.formatted(date: .omitted, time: .shortened))"
+        }
         if settings.autoLock {
             return "Unlocked · locks after \(IdleTime.describe(settings.idleSeconds)) away"
         }
@@ -165,11 +210,81 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let kind: MenuBarIcon.Kind
         switch lockController.state {
         case .locked: kind = Permissions.secureTypingIsOn ? .lockedWarning : .locked
-        case .unlocked: kind = .unlocked
+        case .unlocked: kind = autoLockPaused && settings.autoLock ? .paused : .unlocked
+        }
+        if pausedUntil != nil, !autoLockPaused {
+            pausedUntil = nil   // the pause ran out: auto-lock counts again from now on
+            log.notice("pause.ended reason=time-up")
         }
         guard let button = statusItem?.button, kind != currentIcon else { return }
         button.image = MenuBarIcon.image(kind)
         currentIcon = kind
+    }
+
+    // MARK: Pausing auto-lock
+
+    private func pauseMenu() -> NSMenu {
+        let menu = NSMenu()
+        for minutes in Config.pauseChoicesMinutes {
+            let title = minutes < 60 ? "For \(minutes) minutes" : "For \(IdleTime.describe(minutes * 60))"
+            let item = NSMenuItem(title: title, action: #selector(pauseFromMenu(_:)), keyEquivalent: "")
+            item.tag = minutes
+            item.target = self
+            menu.addItem(item)
+        }
+        let custom = NSMenuItem(title: "Custom…", action: #selector(pauseCustom), keyEquivalent: "")
+        custom.target = self
+        menu.addItem(custom)
+        menu.addItem(.separator())
+        let forever = NSMenuItem(title: "Until I Turn It Back On", action: #selector(pauseUntilResumed),
+                                 keyEquivalent: "")
+        forever.target = self
+        menu.addItem(forever)
+        return menu
+    }
+
+    @objc private func pauseFromMenu(_ sender: NSMenuItem) {
+        pause(minutes: sender.tag)
+    }
+
+    @objc private func pauseUntilResumed() {
+        pausedUntil = Pause.untilResumed
+        log.notice("pause.started until=resumed")
+        refreshIcon()
+    }
+
+    @objc private func pauseCustom() {
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.messageText = "Pause auto-lock for how long?"
+        alert.informativeText = "Minutes, from 1 to \(Config.pauseMaxMinutes) (\(IdleTime.describe(Config.pauseMaxMinutes * 60))). Right-click the menu bar icon still locks at once."
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 120, height: 24))
+        field.placeholderString = "minutes"
+        alert.accessoryView = field
+        alert.addButton(withTitle: "Pause")
+        alert.addButton(withTitle: "Cancel")
+        alert.window.initialFirstResponder = field
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        guard let minutes = Pause.minutes(fromTyped: field.stringValue) else {
+            let error = NSAlert()
+            error.messageText = "Not paused"
+            error.informativeText = "Type a whole number of minutes from 1 to \(Config.pauseMaxMinutes)."
+            error.runModal()
+            return
+        }
+        pause(minutes: minutes)
+    }
+
+    private func pause(minutes: Int) {
+        pausedUntil = Date().addingTimeInterval(TimeInterval(minutes * 60))
+        log.notice("pause.started minutes=\(minutes, privacy: .public)")
+        refreshIcon()
+    }
+
+    @objc private func resumeAutoLock() {
+        pausedUntil = nil
+        log.notice("pause.ended reason=resumed")
+        refreshIcon()
     }
 
     // MARK: Settings window
@@ -194,10 +309,59 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                                                    object: window, queue: .main) { [weak self] _ in
                 self?.releasePasswordBoxFocus()
                 OwnerCheck.cancel(for: .settings)   // also closes Apple's panel Settings opened
+                if self?.howToAfterSettings == true {
+                    self?.howToAfterSettings = false
+                    DispatchQueue.main.async { self?.showHowToOnFirstStart() }
+                }
             }
         }
         NSApp.activate(ignoringOtherApps: true)
         settingsWindow?.makeKeyAndOrderFront(nil)
+    }
+
+    // MARK: How to use, updates
+
+    @objc private func openHowTo() {
+        guard lockController.state == .unlocked else { return }
+        if howToWindow == nil {
+            let view = HowToView(onClose: { [weak self] in self?.howToWindow?.close() })
+            let window = makeWindow(title: "How to Use \(Config.appName)", root: view)
+            NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification,
+                                                   object: window, queue: .main) { _ in
+                UserDefaults.standard.set(true, forKey: SettingsKeys.howToShown)
+            }
+            howToWindow = window
+        }
+        show(howToWindow)
+    }
+
+    @objc private func openUpdates() {
+        guard lockController.state == .unlocked else { return }
+        updateModel.copied = false
+        if updateWindow == nil {
+            updateWindow = makeWindow(title: "\(Config.appName) Updates", root: UpdateView(model: updateModel))
+        }
+        show(updateWindow)
+    }
+
+    /// The first start shows "How to use" once; it counts as seen when its window closes.
+    private func showHowToOnFirstStart() {
+        guard !UserDefaults.standard.bool(forKey: SettingsKeys.howToShown) else { return }
+        openHowTo()
+    }
+
+    private func makeWindow<Content: View>(title: String, root: Content) -> NSWindow {
+        let window = NSWindow(contentViewController: NSHostingController(rootView: root))
+        window.title = title
+        window.styleMask = [.titled, .closable]
+        window.isReleasedWhenClosed = false
+        window.center()
+        return window
+    }
+
+    private func show(_ window: NSWindow?) {
+        NSApp.activate(ignoringOtherApps: true)
+        window?.makeKeyAndOrderFront(nil)
     }
 
     private func releasePasswordBoxFocus() {

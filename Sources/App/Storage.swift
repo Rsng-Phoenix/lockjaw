@@ -111,6 +111,19 @@ final class AppSettings: ObservableObject {
         didSet { UserDefaults.standard.set(surpriseText, forKey: Key.surpriseText) }
     }
 
+    /// Only the picked apps in the fake search (otherwise every installed app).
+    @Published var surpriseOnlyChosen: Bool {
+        didSet { UserDefaults.standard.set(surpriseOnlyChosen, forKey: Key.surpriseOnlyChosen) }
+    }
+
+    @Published var surpriseChosenApps: [String] {
+        didSet { UserDefaults.standard.set(surpriseChosenApps, forKey: Key.surpriseChosenApps) }
+    }
+
+    @Published var surpriseExtraNames: [String] {
+        didSet { UserDefaults.standard.set(surpriseExtraNames, forKey: Key.surpriseExtraNames) }
+    }
+
     private init() {
         let defaults = UserDefaults.standard
         defaults.register(defaults: [Key.autoLock: true,
@@ -132,6 +145,9 @@ final class AppSettings: ObservableObject {
         showCornerLock = defaults.bool(forKey: Key.showCornerLock)
         surpriseEnabled = defaults.bool(forKey: Key.surpriseEnabled)
         surpriseText = defaults.string(forKey: Key.surpriseText) ?? Config.defaultSurpriseText
+        surpriseOnlyChosen = defaults.bool(forKey: Key.surpriseOnlyChosen)
+        surpriseChosenApps = defaults.stringArray(forKey: Key.surpriseChosenApps) ?? []
+        surpriseExtraNames = defaults.stringArray(forKey: Key.surpriseExtraNames) ?? []
     }
 
     /// The wait before auto-lock, or nil when auto-lock is off.

@@ -97,11 +97,17 @@ enum Config {
     /// Auto-lock waits while Apple's Touch ID / password panel is open, but no longer than
     /// this; then it locks anyway and closes the panel.
     static let ownerCheckMaxSeconds: TimeInterval = 120
+    /// "Pause Auto-Lock" in the menu: the ready-made lengths, and the longest custom one.
+    static let pauseChoicesMinutes = [5, 10, 30, 60]
+    static let pauseMaxMinutes = 24 * 60
     /// The Settings window: its width, and its tallest height. On a shorter screen it is
     /// made to fit, with this much room left; the settings scroll inside it.
     static let settingsWindowWidth: CGFloat = 480
     static let settingsWindowMaxHeight: CGFloat = 640
     static let settingsWindowScreenMargin: CGFloat = 80
+    /// The "How to use" and "Check for Updates" windows (the guide also fits short screens).
+    static let infoWindowWidth: CGFloat = 460
+    static let howToWindowHeight: CGFloat = 600
     /// How often the Settings window re-checks the macOS permissions.
     static let settingsRefreshSeconds: TimeInterval = 2
 
@@ -109,6 +115,9 @@ enum Config {
     static let defaultSurpriseText = "This Mac is locked"
     static let surpriseTextMaxLength = 60
     static let surpriseResultsLimit = 6
+    /// Names the owner can add to the fake search that aren't installed: how many, how long.
+    static let surpriseExtraNamesLimit = 20
+    static let surpriseExtraNameMaxLength = 40
     static let surpriseRevealSeconds: TimeInterval = 1.8
     /// The card's "no" shake, like the macOS login box after a wrong password.
     static let surpriseShakeSeconds: TimeInterval = 0.45
@@ -135,6 +144,11 @@ enum Config {
     // Keychain item holding the password hash
     static let keychainService = bundleID
     static let keychainAccount = "unlock-password"
+    /// Where updates come from: the menu opens this page in the browser (the app itself
+    /// never connects), and copies the install command, which also updates.
+    static let latestReleaseURL = "https://github.com/Rsng-Phoenix/lockjaw/releases/latest"
+    static let installCommand =
+        "curl -fsSL https://raw.githubusercontent.com/Rsng-Phoenix/lockjaw/main/install.sh | bash"
     /// Where the password hash is kept: a private file (only the owner's account can read
     /// it) in ~/Library/Application Support/<appName>/. Earlier builds used the Keychain,
     /// which asked again after every update; that item is read once to move it here.

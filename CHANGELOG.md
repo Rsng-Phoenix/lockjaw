@@ -2,6 +2,17 @@
 
 All notable changes to Lockjaw. Dates are in the form YYYY-MM-DD.
 
+## 1.0.2 — 2026-12-21
+
+### Added
+- **How to Use Lockjaw**: a short guide in the menu; it also opens once on first start.
+- **Check for Updates…** in the menu: shows the version, opens the latest release page in the
+  browser and copies the install command. The app itself still never connects.
+- **Pause Auto-Lock** in the menu: 5, 10, 30 or 60 minutes, custom minutes, or until
+  resumed; the menu bar icon shows a pause mark meanwhile.
+- Fake search: choose which apps it shows (all, or only the ones you pick from a list) and
+  add names that aren't installed.
+
 ## 1.0.1 — 2026-12-21
 
 ### Fixed

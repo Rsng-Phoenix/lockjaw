@@ -189,6 +189,32 @@ check("a click is not the power key", !InputRules.isPowerKeyPress(subtype: 7, da
 check("volume is not the power key", !InputRules.isPowerKeyPress(subtype: 8, data1: (0 << 16) | (0x0A << 8)))
 check("power key stays blocked", InputRules.decideSystemDefined(subtype: 8, data1: 6 << 16) == .block)
 
+// --- Fake search: which apps it shows
+check("all apps by default", SearchList.names(installed: ["Notes", "Zoho Mail"], onlyChosen: false,
+                                              chosen: [], extras: []) == ["Notes", "Zoho Mail"])
+check("only the picked apps", SearchList.names(installed: ["Notes", "Zoho Mail", "Brave"], onlyChosen: true,
+                                               chosen: ["Brave", "Zoho Mail"], extras: []) == ["Zoho Mail", "Brave"])
+check("added names are listed after apps", SearchList.names(installed: ["Notes"], onlyChosen: true,
+                                                            chosen: [], extras: ["Trident"]) == ["Trident"])
+check("blank and repeated names dropped", SearchList.names(installed: ["Notes"], onlyChosen: false,
+                                                           chosen: [], extras: [" ", "notes", "Trident", "trident"])
+      == ["Notes", "Trident"])
+check("a picked app that was uninstalled is not shown", SearchList.names(installed: ["Notes"], onlyChosen: true,
+                                                                         chosen: ["Gone"], extras: []).isEmpty)
+check("README install command matches the app's",
+      ((try? String(contentsOfFile: "README.md", encoding: .utf8)) ?? "").contains(Config.installCommand))
+
+// --- Pausing auto-lock
+let now = Date()
+check("no pause by default", !Pause.isActive(until: nil, now: now))
+check("pause holds before its end", Pause.isActive(until: now.addingTimeInterval(60), now: now))
+check("pause ends on time", !Pause.isActive(until: now.addingTimeInterval(-1), now: now))
+check("pause until resumed holds", Pause.isActive(until: Pause.untilResumed, now: now))
+check("custom minutes read", Pause.minutes(fromTyped: " 45 ") == 45)
+check("custom minutes refuse 0, too many and junk",
+      Pause.minutes(fromTyped: "0") == nil && Pause.minutes(fromTyped: "99999") == nil
+      && Pause.minutes(fromTyped: "1.5") == nil && Pause.minutes(fromTyped: "abc") == nil)
+
 // --- Mouse movement setting (R3)
 check("mouse movement counts when on",
       IdleRules.counts(RawEventType.mouseMoved, mouseMovementCounts: true))
@@ -290,6 +316,9 @@ check("build.sh copies the in-app marks the app looks for",
       builder.contains("\(Config.markResourceDark).png") && builder.contains("\(Config.markResourceLight).png"))
 check("install.sh downloads the zip build.sh makes",
       installerValue("ZIP_NAME") == "\(Config.appName)-macOS.zip")
+
+check("update links point at the installer's repository",
+      installerValue("REPO").map { Config.installCommand.contains($0) && Config.latestReleaseURL.contains($0) } == true)
 
 print("\(passed) passed, \(failures) failed")
 exit(failures == 0 ? 0 : 1)

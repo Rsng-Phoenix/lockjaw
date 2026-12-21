@@ -7,6 +7,8 @@ import AppKit
 enum MenuBarIcon {
     enum Kind: String {
         case unlocked
+        /// Unlocked, with auto-lock paused.
+        case paused
         case locked
         case lockedWarning
     }
@@ -22,7 +24,7 @@ enum MenuBarIcon {
                                    yRadius: rect.width * cornerRatio)
             NSColor.black.set()
             let glyph = symbol(for: kind)
-            if kind == .unlocked {
+            if kind == .unlocked || kind == .paused {
                 key.lineWidth = outlineWidth
                 key.stroke()
                 glyph?.draw(in: centred(glyph, in: rect))
@@ -35,7 +37,8 @@ enum MenuBarIcon {
             return true
         }
         image.isTemplate = true
-        image.accessibilityDescription = "\(Config.appName): \(kind == .unlocked ? "unlocked" : "locked")"
+        let state = kind == .unlocked ? "unlocked" : kind == .paused ? "auto-lock paused" : "locked"
+        image.accessibilityDescription = "\(Config.appName): \(state)"
         return image
     }
 
@@ -43,6 +46,7 @@ enum MenuBarIcon {
         let name: String
         switch kind {
         case .unlocked: name = "lock.open.fill"
+        case .paused: name = "pause.fill"
         case .locked: name = "lock.fill"
         case .lockedWarning: name = "exclamationmark"
         }

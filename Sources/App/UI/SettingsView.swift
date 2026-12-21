@@ -18,10 +18,16 @@ final class SettingsModel: ObservableObject {
     /// What the "Lock after" box shows, as text; what is typed is saved on Return or when
     /// the box loses focus.
     @Published var amountText = ""
+    /// Fake search: installed apps to pick from, the filter typed above them, and the box
+    /// for adding a name that isn't installed.
+    @Published var installedApps: [String] = []
+    @Published var appFilter = ""
+    @Published var newExtraName = ""
 
     /// Called with the new record after a successful save.
     var onPasswordSaved: (PasswordRecord) -> Void = { _ in }
     var onLockNow: () -> Void = {}
+    var installedAppNames: () -> [String] = { [] }
 
     init(passwordIsSet: Bool) {
         self.passwordIsSet = passwordIsSet
@@ -31,6 +37,14 @@ final class SettingsModel: ObservableObject {
         accessibilityOK = Permissions.accessibility
         inputMonitoringOK = Permissions.inputMonitoring
         opensAtLogin = LoginItem.isOn
+        installedApps = installedAppNames()
+    }
+
+    /// Installed apps matching the filter, A to Z.
+    var filteredApps: [String] {
+        let filter = appFilter.trimmingCharacters(in: .whitespaces)
+        return filter.isEmpty ? installedApps
+            : installedApps.filter { $0.localizedCaseInsensitiveContains(filter) }
     }
 
     func beginPasswordChange() {
@@ -198,12 +212,40 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
             }
 
-            Section("Surprise") {
+            Section("Fake search") {
                 Toggle("Fake search while locked", isOn: $settings.surpriseEnabled)
-                TextField("Text they see", text: $settings.surpriseText,
-                          prompt: Text(Config.defaultSurpriseText))
-                    .disabled(!settings.surpriseEnabled)
-                Text("While locked, Cmd+Space or the Spotlight icon in the menu bar opens a look-alike search with your apps. Whatever they pick, no app opens: they see this text on a lock card. A click on the Dock or Stage Manager shows it too.")
+                Group {
+                    TextField("Text they see", text: $settings.surpriseText,
+                              prompt: Text(Config.defaultSurpriseText))
+                    Picker("Apps it shows", selection: $settings.surpriseOnlyChosen) {
+                        Text("All my apps").tag(false)
+                        Text("Only the ones I pick").tag(true)
+                    }
+                    if settings.surpriseOnlyChosen {
+                        DisclosureGroup("Pick apps (\(pickedInstalledCount) picked)") {
+                            TextField("Search your apps", text: $model.appFilter)
+                            ForEach(model.filteredApps, id: \.self) { name in
+                                Toggle(name, isOn: chosenBinding(name))
+                            }
+                        }
+                    }
+                    ForEach(settings.surpriseExtraNames, id: \.self) { name in
+                        HStack {
+                            Text(name)
+                            Spacer()
+                            Button("Remove") { settings.surpriseExtraNames.removeAll { $0 == name } }
+                        }
+                    }
+                    HStack {
+                        TextField("Add a name that isn't installed", text: $model.newExtraName)
+                            .onSubmit(addExtraName)
+                        Button("Add", action: addExtraName)
+                            .disabled(model.newExtraName.trimmingCharacters(in: .whitespaces).isEmpty
+                                      || settings.surpriseExtraNames.count >= Config.surpriseExtraNamesLimit)
+                    }
+                }
+                .disabled(!settings.surpriseEnabled)
+                Text("While locked, Cmd+Space or the Spotlight icon in the menu bar opens a look-alike search: all your apps, or only the ones you pick, plus any names you add here (even apps you don't have). Whatever they pick, no app opens: they see your text on a lock card. A click on the Dock or Stage Manager shows it too.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
@@ -224,6 +266,30 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
+    }
+
+    /// Picked apps that are still installed (an uninstalled pick is kept but not counted).
+    private var pickedInstalledCount: Int {
+        settings.surpriseChosenApps.filter(model.installedApps.contains).count
+    }
+
+    /// One app's checkbox in "Pick apps".
+    private func chosenBinding(_ name: String) -> Binding<Bool> {
+        Binding(get: { settings.surpriseChosenApps.contains(name) },
+                set: { on in
+                    settings.surpriseChosenApps.removeAll { $0 == name }
+                    if on { settings.surpriseChosenApps.append(name) }
+                })
+    }
+
+    private func addExtraName() {
+        let name = String(model.newExtraName.trimmingCharacters(in: .whitespacesAndNewlines)
+            .prefix(Config.surpriseExtraNameMaxLength))
+        guard !name.isEmpty, settings.surpriseExtraNames.count < Config.surpriseExtraNamesLimit,
+              !settings.surpriseExtraNames.contains(where: { $0.caseInsensitiveCompare(name) == .orderedSame })
+        else { return }
+        settings.surpriseExtraNames.append(name)
+        model.newExtraName = ""
     }
 
     private func showAmount() {

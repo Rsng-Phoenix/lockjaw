@@ -13,7 +13,7 @@
   <img alt="License: GPL v3" src="https://img.shields.io/badge/license-GPL%20v3-blue">
   <img alt="macOS 14+" src="https://img.shields.io/badge/macOS-14%2B-000000?logo=apple&logoColor=white">
   <img alt="Apple Silicon and Intel" src="https://img.shields.io/badge/Apple%20Silicon%20%2B%20Intel-universal-555555">
-  <img alt="Version 1.0.1" src="https://img.shields.io/badge/version-1.0.1-4CC2FF">
+  <img alt="Version 1.0.2" src="https://img.shields.io/badge/version-1.0.2-4CC2FF">
   <img alt="No network access" src="https://img.shields.io/badge/network-none-2EA44F">
 </p>
 
@@ -108,7 +108,9 @@ This builds a universal app (Apple Silicon + Intel) and installs it the same way
 
 ### Updating
 
-Run the one-line installer again, or `git pull && ./install.sh --source` in your clone.
+Menu bar icon → **Check for Updates…** shows your version, opens the latest release page in your
+browser and copies the install command. Quit Lockjaw, paste the command in Terminal, done. (Or
+`git pull && ./install.sh --source` in your clone.)
 
 ### Uninstalling
 
@@ -137,7 +139,8 @@ defaults delete io.github.rsng-phoenix.keylock
    - **Input Monitoring**: notices that you are away (only *that* you typed, never what).
 2. Settings opens: **Set password…** asks for your Mac password or Touch ID, then you type the
    new Lockjaw password twice (at least 3 keys).
-3. Try it safely first (see [Try it safely](#try-it-safely)), then right-click the menu bar icon
+3. A short **How to use Lockjaw** window opens once (it's in the menu any time).
+4. Try it safely first (see [Try it safely](#try-it-safely)), then right-click the menu bar icon
    to lock.
 
 Coming from the development build (**KeyLock**)? Your settings and password carry over. macOS may
@@ -156,6 +159,13 @@ new password). Lockjaw then keeps it in its own file and never asks again. The i
   the centre then flies up into a small glowing lock in the top-right corner, which stays
   there while locked. It ignores clicks and
   keys; it is only there so you can see at a glance that the Mac is locked.
+
+### Pausing auto-lock
+
+Menu bar icon → **Pause Auto-Lock**: for 5, 10, 30 or 60 minutes, a custom number of minutes
+(up to 24 hours), or **Until I Turn It Back On**. The menu then says until when, the menu bar
+icon shows a small pause mark, and **Resume Auto-Lock** ends it early. A pause only stops the
+automatic lock: right-click still locks at once. Quitting or restarting Lockjaw ends a pause.
 
 ### While locked
 
@@ -188,8 +198,10 @@ clicks); once you're back, Lockjaw is still locked until you unlock it.
 
 ### When someone tries to open an app
 
-While locked, **Cmd+Space** or a click on the **Spotlight icon** opens a look-alike search with
-the apps really installed on the Mac. Whatever is picked, no app opens: a glass card with a lock
+While locked, **Cmd+Space** or a click on the **Spotlight icon** opens a look-alike search. It
+lists all the apps on the Mac, or only the ones you pick in Settings, plus any names you add
+there (even apps you don't have, so the one they look for is always "there"). Whatever is
+picked, no app opens: a glass card with a lock
 and your text (default "This Mac is locked") appears and gives a short shake, like the macOS
 login box after a wrong password. A click on a **Dock icon** or a **Stage Manager** thumbnail
 shows the same card.
@@ -212,6 +224,8 @@ shutting down are always allowed.
 | Open Lockjaw when I log in | Off | Starts it with your Mac (also shown in System Settings → General → Login Items) |
 | Fake search while locked | On | The surprise search and card |
 | Text they see | This Mac is locked | The text on the lock card |
+| Apps it shows | All my apps | Or "Only the ones I pick": tick them in a searchable list of your apps |
+| Add a name that isn't installed | none | Extra names for the fake search (up to 20) |
 | Lockjaw password | — | Set or reset (asks for the Mac password or Touch ID first) |
 
 ## Try it safely
@@ -252,7 +266,8 @@ Lockjaw is a convenience lock, not a security product. There is **no warranty** 
 **What Lockjaw never does**
 
 - It never connects to the internet. The app contains no networking code at all: no
-  analytics, no crash reports, no update checks, no accounts.
+  analytics, no crash reports, no accounts. **Check for Updates…** only opens the release page
+  in your browser; the app itself checks nothing online.
 - It never saves or sends what you type. While locked it keeps only your last few key presses,
   in memory, to compare with the password; they are never written to disk or to logs.
 - It never reads your screen, files, messages or other apps' windows.
@@ -324,7 +339,8 @@ Sources/Core/       Logic without UI, covered by the checks: password hashing an
 Sources/App/        Input blocker, idle watcher, lock controller, Touch ID / Mac password,
                     storage, settings migration from KeyLock
 Sources/App/UI/     Animations, corner lock, click sign, unlock panel, fake search,
-                    surprise card, menu bar icon, Settings and Quit windows, BlackWolf signature
+                    surprise card, menu bar icon, Settings, Quit, How to Use and
+                    Check for Updates windows, BlackWolf signature
 tools/              Icon drawing (MakeIcon.swift) and the logic checks
 assets/             App icon masters (dark app icon, light in-app version)
 build.sh            Universal build, zip

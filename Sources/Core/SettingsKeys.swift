@@ -11,6 +11,13 @@ enum SettingsKeys {
     static let showCornerLock = "showCornerLock"
     static let surpriseEnabled = "surpriseEnabled"
     static let surpriseText = "surpriseText"
+    /// The fake search shows only the apps the owner picked (otherwise every installed app).
+    static let surpriseOnlyChosen = "surpriseOnlyChosen"
+    static let surpriseChosenApps = "surpriseChosenApps"
+    /// Names the owner added that aren't installed (shown with a plain app icon).
+    static let surpriseExtraNames = "surpriseExtraNames"
+    /// The "How to use" window has been shown once (it opens by itself on first start).
+    static let howToShown = "howToShown"
     /// Set when the owner declined to let the app read the old password hash.
     static let legacyPasswordDeclined = "legacyPasswordDeclined"
     /// Set once the hash is in the password file, so the Keychain is never read again.

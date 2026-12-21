@@ -25,6 +25,25 @@ enum AppSearch {
     }
 }
 
+/// Which names the fake search may show: every installed app, or only the ones the owner
+/// picked; plus names the owner added that aren't installed. Blank and repeated names are
+/// dropped (case ignored); the order is installed apps first, then the added names.
+enum SearchList {
+    static func names(installed: [String], onlyChosen: Bool, chosen: [String],
+                      extras: [String]) -> [String] {
+        let picked = Set(chosen)
+        var seen = Set<String>()
+        var result: [String] = []
+        let base = onlyChosen ? installed.filter { picked.contains($0) } : installed
+        for name in base + extras {
+            let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty, seen.insert(trimmed.lowercased()).inserted else { continue }
+            result.append(trimmed)
+        }
+        return result
+    }
+}
+
 /// The invisible spot in the bottom-right corner of each screen that opens the
 /// Touch ID / Mac password panel. Quartz coordinates (y grows downward).
 enum CornerSpot {

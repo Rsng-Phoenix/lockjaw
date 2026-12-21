@@ -3,11 +3,18 @@ import ApplicationServices
 import UniformTypeIdentifiers
 
 /// The apps the fake search lists: names and icons read once from the Applications
-/// folders. Nothing is ever opened.
+/// folders, narrowed to the owner's picks and joined by names they added (Settings → Fake
+/// search). Nothing is ever opened.
 final class AppCatalog {
     struct Entry {
         let name: String
-        let url: URL
+        /// nil for a name the owner added that isn't installed (plain app icon).
+        let url: URL?
+    }
+
+    /// Every installed app's name, A to Z, for picking in Settings.
+    var installedNames: [String] {
+        entries.map(\.name).sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
     }
 
     private(set) var entries: [Entry] = []
@@ -21,14 +28,20 @@ final class AppCatalog {
     }
 
     func search(_ query: String) -> [Entry] {
-        let byName = Dictionary(entries.map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
-        return AppSearch.rank(Array(byName.keys), query: query, limit: Config.surpriseResultsLimit)
-            .compactMap { byName[$0] }
+        let settings = AppSettings.shared
+        let installed = Dictionary(entries.map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
+        let names = SearchList.names(installed: entries.map(\.name),
+                                     onlyChosen: settings.surpriseOnlyChosen,
+                                     chosen: settings.surpriseChosenApps,
+                                     extras: settings.surpriseExtraNames)
+        return AppSearch.rank(names, query: query, limit: Config.surpriseResultsLimit)
+            .map { installed[$0] ?? Entry(name: $0, url: nil) }
     }
 
     func icon(for entry: Entry) -> NSImage {
         if let cached = iconCache[entry.name] { return cached }
-        let icon = NSWorkspace.shared.icon(forFile: entry.url.path)
+        let icon = entry.url.map { NSWorkspace.shared.icon(forFile: $0.path) }
+            ?? NSWorkspace.shared.icon(for: .applicationBundle)
         iconCache[entry.name] = icon
         return icon
     }
