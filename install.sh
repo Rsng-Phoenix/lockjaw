@@ -69,9 +69,12 @@ uninstall() {
     else
         echo "Uninstalled."
     fi
+    echo "If you turned on \"Open $APP_NAME when I log in\", macOS drops it with the app;"
+    echo "check System Settings → General → Login Items if it is still listed."
     echo "To also delete the saved password hash and settings:"
-    echo "  security delete-generic-password -s $BUNDLE_ID"
+    echo "  rm -rf \"$HOME/Library/Application Support/$APP_NAME\""
     echo "  defaults delete $BUNDLE_ID"
+    echo "  security delete-generic-password -s $BUNDLE_ID   # only if an earlier version made it"
     echo "and, if you used the old $LEGACY_APP_NAME:"
     echo "  security delete-generic-password -s $LEGACY_BUNDLE_ID"
     echo "  defaults delete $LEGACY_BUNDLE_ID"
@@ -150,6 +153,7 @@ main() {
     remove_app "$APP_NAME" >/dev/null    # also a copy left in the other Applications folder
     (( REMOVE_FAILED == 0 )) || fail "Remove the old $APP_NAME named above in Finder, then run this again."
     ditto "$built" "$dest/$APP_NAME.app"
+    touch "$dest/$APP_NAME.app"   # a fresh date makes Finder show the new icon, not a cached one
     codesign --verify "$dest/$APP_NAME.app" >/dev/null 2>&1 || fail "The copy in $dest is incomplete; not opening it."
     # The app is not notarized by Apple; this copy came from the release you chose to
     # install, so clear any download flag that would make macOS refuse to open it.

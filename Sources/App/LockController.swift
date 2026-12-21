@@ -49,6 +49,67 @@ final class LockController: InputBlockerDelegate {
     private var wrongMacPasswordTries = 0
     private var macPasswordPausedUntil: TimeInterval = 0
     private var panelTimeout: DispatchWorkItem?
+    private var touchIDTimeout: DispatchWorkItem?
+    private var systemObservers: [NSObjectProtocol] = []
+
+    /// Sleep and macOS's own lock screen: Lockjaw stays locked through both. While the
+    /// macOS lock screen is up it lets everything through (that screen needs clicks and
+    /// its own Touch ID), and after the owner logs back in it is still locked.
+    func watchSystemLock() {
+        let distributed = DistributedNotificationCenter.default()
+        systemObservers.append(distributed.addObserver(
+            forName: Notification.Name(Config.systemScreenLockedNotification), object: nil,
+            queue: .main) { [weak self] _ in self?.systemLockChanged(locked: true) })
+        systemObservers.append(distributed.addObserver(
+            forName: Notification.Name(Config.systemScreenUnlockedNotification), object: nil,
+            queue: .main) { [weak self] _ in self?.systemLockChanged(locked: false) })
+        systemObservers.append(NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            self?.syncSystemLock()
+            self?.blocker.ensureEnabled()
+        })
+    }
+
+    /// Whether macOS's own lock screen is up, read from the login session itself (the
+    /// notifications above can arrive late; a wrong "still locked" would let input through).
+    private var systemScreenIsLocked: Bool {
+        guard let session = CGSessionCopyCurrentDictionary() as? [String: Any] else { return false }
+        return session["CGSSessionScreenIsLocked"] as? Bool ?? false
+    }
+
+    private var systemLockRecheck: Timer?
+
+    /// Pauses only while macOS's lock screen is really up, and re-reads that every second
+    /// while paused, so a missed "unlocked" notice can never leave the lock open.
+    private func syncSystemLock() {
+        let locked = systemScreenIsLocked
+        blocker.isPaused = locked
+        systemLockRecheck?.invalidate()
+        systemLockRecheck = nil
+        guard locked else { return }
+        systemLockRecheck = Timer.scheduledTimer(withTimeInterval: Config.systemLockRecheckSeconds,
+                                                 repeats: true) { [weak self] _ in
+            guard let self, !self.systemScreenIsLocked else { return }
+            self.syncSystemLock()
+            self.blocker.ensureEnabled()
+            log.notice("system.screen locked=false source=recheck")
+        }
+    }
+
+    private func systemLockChanged(locked: Bool) {
+        syncSystemLock()
+        guard state == .locked else { return }
+        log.notice("system.screen locked=\(locked, privacy: .public) real=\(self.blocker.isPaused, privacy: .public)")
+        if locked {
+            touchID.cancel()
+            touchIDTimeout?.cancel()
+            closeUnlockPanel()
+            closeSearch()
+        } else {
+            blocker.ensureEnabled()
+        }
+    }
     private var lockSession = 0
 
     private var searchQuery = ""
@@ -72,6 +133,7 @@ final class LockController: InputBlockerDelegate {
         endPreview()
         matcher = PasswordMatcher(record: record)
         lockSession += 1
+        syncSystemLock()
         state = .locked
         let corner = AppSettings.shared.showCornerLock ? cornerLock.centre : nil
         let session = lockSession
@@ -94,6 +156,7 @@ final class LockController: InputBlockerDelegate {
         matcher?.clear()
         matcher = nil
         touchID.cancel()
+        touchIDTimeout?.cancel()
         clearMacPassword()
         panelTimeout?.cancel()
         unlockPanel.hide()
@@ -121,6 +184,15 @@ final class LockController: InputBlockerDelegate {
         if matcher?.handle(action) == true {
             unlock(.appPassword)
             return
+        }
+        // Esc closes macOS's Touch ID window (its Cancel button can't be clicked while locked).
+        if case .cancel = action, !unlockPanel.isVisible {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.touchID.isListening else { return }
+                self.touchID.cancel()
+                self.touchIDTimeout?.cancel()
+                log.notice("touchid.closed reason=esc")
+            }
         }
         let isSearchShortcut = keyCode == KeyCodes.space && flags.contains(.maskCommand) && !isRepeat
         if unlockPanel.isVisible {
@@ -161,7 +233,33 @@ final class LockController: InputBlockerDelegate {
     }
 
     func allowedClickRects() -> [CGRect] {
-        [unlockPanel.clickArea, searchPanel.clickArea].compactMap { $0 }
+        // macOS's Touch ID window too, so its Cancel and "Use Mac Password…" can be clicked.
+        [unlockPanel.clickArea, searchPanel.clickArea].compactMap { $0 } + touchID.windowRects
+    }
+
+    func powerKeyPressed() {
+        listenForTouchID(reason: "power-key")
+    }
+
+    /// Starts Touch ID without the panel: the owner just rests a finger on the button.
+    /// Runs on the next turn of the run loop (called from inside the input catcher).
+    private func listenForTouchID(reason: String) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.state == .locked, !self.unlockPanel.isVisible,
+                  !self.blocker.isPaused, !self.touchID.isListening,
+                  self.touchID.isAvailable else { return }
+            log.notice("touchid.listen reason=\(reason, privacy: .public)")
+            let session = self.lockSession
+            self.touchID.start(onSuccess: { [weak self] in self?.unlock(.touchID) },
+                               onFallback: { [weak self] in self?.openUnlockPanel(on: Glass.activeScreen) })
+            self.touchIDTimeout?.cancel()
+            let work = DispatchWorkItem { [weak self] in
+                guard let self, self.lockSession == session, !self.unlockPanel.isVisible else { return }
+                self.touchID.cancel()
+            }
+            self.touchIDTimeout = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + Config.touchIDListenSeconds, execute: work)
+        }
     }
 
     // MARK: Touch ID / Mac password panel
@@ -178,9 +276,11 @@ final class LockController: InputBlockerDelegate {
         closeSearch()
         clearMacPassword()
         let hasTouchID = touchID.isAvailable
+        log.notice("unlock.panel opened touchid=\(hasTouchID, privacy: .public)")
         unlockPanel.show(on: screen, touchIDAvailable: hasTouchID)
         if hasTouchID {
-            touchID.start { [weak self] in self?.unlock(.touchID) }
+            // In the panel already: "Use Mac Password…" just leaves the panel's password box.
+            touchID.start(onSuccess: { [weak self] in self?.unlock(.touchID) }, onFallback: {})
         }
         restartPanelTimeout()
     }

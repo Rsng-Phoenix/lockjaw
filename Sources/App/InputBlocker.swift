@@ -5,6 +5,8 @@ protocol InputBlockerDelegate: AnyObject {
     func blockedKeyDown(_ event: CGEvent, shiftHeld: Bool)
     /// A real click was blocked (button press, Quartz coordinates).
     func blockedClick(at location: CGPoint)
+    /// The power / Touch ID button was pressed while locked.
+    func powerKeyPressed()
     /// Screen areas (Quartz coordinates) where real clicks may go through.
     func allowedClickRects() -> [CGRect]
 }
@@ -19,6 +21,8 @@ final class InputBlocker {
     private var source: CFRunLoopSource?
     private var shiftHeld = false
     private var isActive = false
+    /// macOS's own lock screen is up: let everything through there, but stay locked.
+    var isPaused = false
     /// Gesture types already logged during this lock (test aid: one line per type).
     private var gesturesSeen = Set<UInt32>()
 
@@ -51,6 +55,13 @@ final class InputBlocker {
         return true
     }
 
+    /// After sleep, switch the catch back on if macOS turned it off meanwhile.
+    func ensureEnabled() {
+        guard let tap, !CGEvent.tapIsEnabled(tap: tap) else { return }
+        CGEvent.tapEnable(tap: tap, enable: true)
+        log.notice("blocker.reenabled reason=wake")
+    }
+
     /// Lets everything through at once, then removes the catch on the next run-loop turn.
     /// (stop() is often called from inside the catch's own callback, the moment the last
     /// password key arrives, and removing it from inside that callback is not safe.)
@@ -81,7 +92,7 @@ final class InputBlocker {
             return pass
         }
 
-        guard isActive else { return pass }
+        guard isActive, !isPaused else { return pass }
         let pid = event.getIntegerValueField(.eventSourceUnixProcessID)
         if InputRules.gestureTypes.contains(raw) {
             if gesturesSeen.insert(raw).inserted {
@@ -102,8 +113,13 @@ final class InputBlocker {
             return nil
         case RawEventType.systemDefined:
             guard let nsEvent = NSEvent(cgEvent: event) else { return nil }
-            let decision = InputRules.decideSystemDefined(subtype: Int(nsEvent.subtype.rawValue),
-                                                          data1: nsEvent.data1)
+            let subtype = Int(nsEvent.subtype.rawValue)
+            let data1 = nsEvent.data1
+            if InputRules.isPowerKeyPress(subtype: subtype, data1: data1) {
+                log.notice("lock.powerkey subtype=\(subtype, privacy: .public)")
+                delegate?.powerKeyPressed()
+            }
+            let decision = InputRules.decideSystemDefined(subtype: subtype, data1: data1)
             return decision == .pass ? pass : nil
         case _ where RawEventType.mouseButtonDowns.contains(raw)
             || RawEventType.mouseButtonUps.contains(raw):

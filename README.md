@@ -13,7 +13,7 @@
   <img alt="License: GPL v3" src="https://img.shields.io/badge/license-GPL%20v3-blue">
   <img alt="macOS 14+" src="https://img.shields.io/badge/macOS-14%2B-000000?logo=apple&logoColor=white">
   <img alt="Apple Silicon and Intel" src="https://img.shields.io/badge/Apple%20Silicon%20%2B%20Intel-universal-555555">
-  <img alt="Version 1.0.0" src="https://img.shields.io/badge/version-1.0.0-4CC2FF">
+  <img alt="Version 1.0.1" src="https://img.shields.io/badge/version-1.0.1-4CC2FF">
   <img alt="No network access" src="https://img.shields.io/badge/network-none-2EA44F">
 </p>
 
@@ -47,8 +47,8 @@ and nothing ever leaves your Mac. You don't have to take that on trust: see
    keep working.
 3. **Some keys always pass.** Brightness, volume and media keys, and moving the pointer.
 4. **Unlocking.** Each key you press while locked is compared with your password. The password
-   is never stored: only a salted PBKDF2 hash of it, in your own login Keychain, so even Lockjaw
-   can't read it back. When the last keys match, it unlocks. A wrong key does nothing visible.
+   is never stored: only a salted PBKDF2 hash of it, in a file only your account can read
+   (`~/Library/Application Support/Lockjaw/password.json`), so even Lockjaw can't read it back. When the last keys match, it unlocks. A wrong key does nothing visible.
 5. **Auto-lock.** With Input Monitoring, Lockjaw notices *that* you used the real keyboard or
    trackpad (never *what* you typed) and starts the lock after the wait you set.
 6. **The surprise.** Cmd+Space, the Spotlight icon, the Dock and Stage Manager are recognised
@@ -122,8 +122,9 @@ This removes the app and resets its Accessibility and Input Monitoring permissio
 password hash and settings are kept until you delete them:
 
 ```bash
-security delete-generic-password -s io.github.rsng-phoenix.lockjaw
+rm -rf ~/Library/Application\ Support/Lockjaw
 defaults delete io.github.rsng-phoenix.lockjaw
+security delete-generic-password -s io.github.rsng-phoenix.lockjaw   # only if 1.0.0 made it
 # only if you used the development build (KeyLock):
 security delete-generic-password -s io.github.rsng-phoenix.keylock
 defaults delete io.github.rsng-phoenix.keylock
@@ -140,8 +141,8 @@ defaults delete io.github.rsng-phoenix.keylock
    to lock.
 
 Coming from the development build (**KeyLock**)? Your settings and password carry over. macOS may
-ask once to let Lockjaw read the old password from your Keychain: choose **Always Allow** (or set
-a new password). The installer removes the old app.
+ask once to let Lockjaw read the old password from your Keychain: choose **Allow** (or set a
+new password). Lockjaw then keeps it in its own file and never asks again. The installer removes the old app.
 
 ## Usage
 
@@ -150,8 +151,10 @@ a new password). The installer removes the old app.
 - **Right-click** the menu bar icon (or Control-click) to lock at once, or choose **Lock Now**
   from its menu.
 - Or let it lock by itself after the time you set without real keyboard or trackpad use.
-- Rings close in from the screen edges, and the glow at the centre flies up into a small
-  glowing lock in the top-right corner, which stays there while locked. It ignores clicks and
+- A band of liquid glass closes in from the screen edges: whatever is on screen shows through
+  it softly blurred, like looking through water, with light catching its edges. The glow at
+  the centre then flies up into a small glowing lock in the top-right corner, which stays
+  there while locked. It ignores clicks and
   keys; it is only there so you can see at a glance that the Mac is locked.
 
 ### While locked
@@ -165,22 +168,31 @@ a new password). The installer removes the old app.
 A small lock appears next to the pointer when a click is blocked, so whoever clicks can tell.
 The corner lock glows softly the whole time, and the menu bar icon shows a filled key.
 
+**Sleep and the macOS lock screen.** Lockjaw stays locked through sleep. If the Mac's own lock
+screen comes up, Lockjaw steps aside so you can log in there as usual (password, Touch ID,
+clicks); once you're back, Lockjaw is still locked until you unlock it.
+
 ### Unlocking
 
-1. **Type your Lockjaw password**, anywhere. Nothing shows while you type, right or wrong. Typo?
+1. **Touch ID.** Press the Touch ID button and keep your finger on it: macOS shows its Touch ID
+   window and the Mac unlocks. In that window, **Use Mac Password…** opens Lockjaw's panel to
+   type your Mac password instead, and **Cancel** (or **Esc**) closes it; it also closes by
+   itself after 30 seconds.
+2. **Type your Lockjaw password**, anywhere. Nothing shows while you type, right or wrong. Typo?
    Type the whole password again (Delete also works). The corner lock flies to the centre and
-   lands as a water drop, and the ripple spreads across the screen.
-2. **Click the invisible spot in the bottom-right corner** of the screen. A glass panel opens:
-   rest your finger on Touch ID. *Rest, don't press*: the Touch ID key is also the power button.
+   lands as a water drop, and the glass ripple spreads across the screen.
+   **Or click the invisible spot in the bottom-right corner** of the screen: a glass panel opens
+   with Touch ID and a box for your Mac password (next step).
 3. In the same panel, **type your Mac password** and press Return. This is the fallback if you
    forget the Lockjaw password.
 
-### Surprise
+### When someone tries to open an app
 
 While locked, **Cmd+Space** or a click on the **Spotlight icon** opens a look-alike search with
-your real app names and icons, plus two decoys (Zoho Mail and Trident). Whatever is picked, no app
-opens: a card with your text (default "No Party, Sorry") pops up with a burst of confetti. A click
-on a **Dock icon** or a **Stage Manager** thumbnail shows the same card.
+the apps really installed on the Mac. Whatever is picked, no app opens: a glass card with a lock
+and your text (default "This Mac is locked") appears and gives a short shake, like the macOS
+login box after a wrong password. A click on a **Dock icon** or a **Stage Manager** thumbnail
+shows the same card.
 
 ### Quitting
 
@@ -197,8 +209,9 @@ shutting down are always allowed.
 | Mouse movement counts as use | On | Off: only keys, clicks, scrolling and dragging keep it unlocked |
 | Show a small lock when someone clicks | On | The sign next to the pointer on a blocked click |
 | Show a glowing lock in the top-right corner | On | The corner lock while locked; off also skips the flight to and from it |
+| Open Lockjaw when I log in | Off | Starts it with your Mac (also shown in System Settings → General → Login Items) |
 | Fake search while locked | On | The surprise search and card |
-| Text they see | No Party, Sorry | The card's text; add an emoji yourself if you like |
+| Text they see | This Mac is locked | The text on the lock card |
 | Lockjaw password | — | Set or reset (asks for the Mac password or Touch ID first) |
 
 ## Try it safely
@@ -243,12 +256,14 @@ Lockjaw is a convenience lock, not a security product. There is **no warranty** 
 - It never saves or sends what you type. While locked it keeps only your last few key presses,
   in memory, to compare with the password; they are never written to disk or to logs.
 - It never reads your screen, files, messages or other apps' windows.
-- It never stores your password. Only a salted PBKDF2 hash, in your own login Keychain.
+- It never stores your password. Only a salted PBKDF2 hash, in a file only your account can
+  read. (Not the Keychain: for apps without a paid Apple developer ID, macOS asks again
+  after every update, which would make the prompt meaningless.)
 
 **What it does keep, all on your Mac**
 
 - The settings you choose (`defaults read io.github.rsng-phoenix.lockjaw`).
-- The password hash (Keychain Access → login → `io.github.rsng-phoenix.lockjaw`).
+- The password hash (`~/Library/Application Support/Lockjaw/password.json`).
 - Short system log lines such as `lock.started` and `lock.ended method=touch-id`, never keys or passwords.
 
 **Why the two permissions**

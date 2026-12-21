@@ -13,6 +13,8 @@ enum SettingsKeys {
     static let surpriseText = "surpriseText"
     /// Set when the owner declined to let the app read the old password hash.
     static let legacyPasswordDeclined = "legacyPasswordDeclined"
+    /// Set once the hash is in the password file, so the Keychain is never read again.
+    static let passwordMovedToFile = "passwordMovedToFile"
 
     /// Everything the earlier "KeyLock" app could have saved.
     static let carriedOver = [autoLock, idleSeconds, legacyIdleMinutes, surpriseEnabled, surpriseText]

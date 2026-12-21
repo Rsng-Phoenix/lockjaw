@@ -3,12 +3,11 @@ import ApplicationServices
 import UniformTypeIdentifiers
 
 /// The apps the fake search lists: names and icons read once from the Applications
-/// folders, plus the decoys (Config.surpriseDecoyApps). Nothing is ever opened.
+/// folders. Nothing is ever opened.
 final class AppCatalog {
     struct Entry {
         let name: String
-        /// nil for a decoy that is not installed (shown with the plain app icon).
-        let url: URL?
+        let url: URL
     }
 
     private(set) var entries: [Entry] = []
@@ -29,8 +28,7 @@ final class AppCatalog {
 
     func icon(for entry: Entry) -> NSImage {
         if let cached = iconCache[entry.name] { return cached }
-        let icon = entry.url.map { NSWorkspace.shared.icon(forFile: $0.path) }
-            ?? NSWorkspace.shared.icon(for: .applicationBundle)
+        let icon = NSWorkspace.shared.icon(forFile: entry.url.path)
         iconCache[entry.name] = icon
         return icon
     }
@@ -54,9 +52,7 @@ final class AppCatalog {
                 if seen.insert(name).inserted { result.append(Entry(name: name, url: item)) }
             }
         }
-        let decoys = AppSearch.missingDecoys(installed: result.map(\.name),
-                                             decoys: Config.surpriseDecoyApps)
-        return result + decoys.map { Entry(name: $0, url: nil) }
+        return result
     }
 }
 

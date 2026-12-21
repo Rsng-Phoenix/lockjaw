@@ -4,8 +4,11 @@ import Security
 
 let log = Logger(subsystem: Config.bundleID, category: "app")
 
-/// The password hash lives in the login Keychain, never in a plain file.
+/// The password hash (salted PBKDF2, never the password) lives in a private file only the
+/// owner's account can read. The Keychain was used before; it asked again after every
+/// update, because macOS ties an item to the exact build that made it.
 enum PasswordStore {
+    /// Reading a Keychain item from an earlier build (moved once, see LegacyMigration).
     enum LoadResult {
         case found(PasswordRecord)
         case missing
@@ -13,21 +16,43 @@ enum PasswordStore {
         case refused(OSStatus)
     }
 
-    private static func baseQuery(service: String) -> [String: Any] {
-        [
+    static var fileURL: URL {
+        let support = FileManager.default.urls(for: .applicationSupportDirectory,
+                                               in: .userDomainMask)[0]
+        return support.appendingPathComponent(Config.appName, isDirectory: true)
+            .appendingPathComponent(Config.passwordFileName)
+    }
+
+    static func load() -> PasswordRecord? {
+        guard let data = try? Data(contentsOf: fileURL) else { return nil }
+        do {
+            return try JSONDecoder().decode(PasswordRecord.self, from: data)
+        } catch {
+            log.error("password.load.failed reason=unreadable-file")
+            return nil
+        }
+    }
+
+    static var exists: Bool { FileManager.default.fileExists(atPath: fileURL.path) }
+
+    static func save(_ record: PasswordRecord) throws {
+        let data = try JSONEncoder().encode(record)
+        let folder = fileURL.deletingLastPathComponent()
+        let manager = FileManager.default
+        try manager.createDirectory(at: folder, withIntermediateDirectories: true,
+                                    attributes: [.posixPermissions: 0o700])
+        try data.write(to: fileURL, options: [.atomic])
+        try manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: fileURL.path)
+        UserDefaults.standard.set(true, forKey: SettingsKeys.passwordMovedToFile)
+    }
+
+    /// An earlier build's Keychain item. May show macOS's "allow access" prompt once.
+    static func readKeychain(service: String) -> LoadResult {
+        var query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
             kSecAttrAccount as String: Config.keychainAccount,
         ]
-    }
-
-    static func load() -> PasswordRecord? {
-        if case .found(let record) = read(service: Config.keychainService) { return record }
-        return nil
-    }
-
-    static func read(service: String) -> LoadResult {
-        var query = baseQuery(service: service)
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         var result: AnyObject?
@@ -39,20 +64,6 @@ enum PasswordStore {
             return .refused(status)
         }
         return .found(record)
-    }
-
-    static func save(_ record: PasswordRecord) throws {
-        let data = try JSONEncoder().encode(record)
-        let query = baseQuery(service: Config.keychainService)
-        SecItemDelete(query as CFDictionary)
-        var item = query
-        item[kSecValueData as String] = data
-        item[kSecAttrLabel as String] = "\(Config.appName) password (hash only)"
-        let status = SecItemAdd(item as CFDictionary, nil)
-        guard status == errSecSuccess else {
-            log.error("keychain.save.failed status=\(status, privacy: .public)")
-            throw NSError(domain: NSOSStatusErrorDomain, code: Int(status))
-        }
     }
 }
 

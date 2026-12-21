@@ -4,6 +4,8 @@ import SwiftUI
 /// State behind the Settings window.
 final class SettingsModel: ObservableObject {
     @Published var passwordIsSet: Bool
+    /// Read from macOS each time, so it matches System Settings → General → Login Items.
+    @Published var opensAtLogin = LoginItem.isOn
     @Published var accessibilityOK = Permissions.accessibility
     @Published var inputMonitoringOK = Permissions.inputMonitoring
     @Published var isEditingPassword = false
@@ -13,6 +15,9 @@ final class SettingsModel: ObservableObject {
     @Published var messageIsError = false
     /// Unit shown for the auto-lock wait (the value itself is stored in seconds).
     @Published var idleUnit = IdleTime.naturalUnit(for: AppSettings.shared.idleSeconds)
+    /// What the "Lock after" box shows, as text; what is typed is saved on Return or when
+    /// the box loses focus.
+    @Published var amountText = ""
 
     /// Called with the new record after a successful save.
     var onPasswordSaved: (PasswordRecord) -> Void = { _ in }
@@ -25,6 +30,7 @@ final class SettingsModel: ObservableObject {
     func refreshPermissions() {
         accessibilityOK = Permissions.accessibility
         inputMonitoringOK = Permissions.inputMonitoring
+        opensAtLogin = LoginItem.isOn
     }
 
     func beginPasswordChange() {
@@ -67,9 +73,20 @@ final class SettingsModel: ObservableObject {
             isEditingPassword = false
             passwordIsSet = true
             onPasswordSaved(record)
-            show("Password saved. Only its scrambled hash is stored, in your Keychain.", error: false)
+            show("Password saved. Only its scrambled hash is stored, in a file only your account can read.", error: false)
         } catch {
-            show("Could not save the password to the Keychain.", error: true)
+            show("Could not save the password. Check that your Library folder can be written to.", error: true)
+        }
+    }
+
+    func setOpensAtLogin(_ on: Bool) {
+        opensAtLogin = LoginItem.set(on)
+        guard on, !opensAtLogin else { return }
+        if LoginItem.needsApproval {
+            show("Allow \(Config.appName) in the Login Items window that opened.", error: true)
+            LoginItem.openApprovalSettings()
+        } else {
+            show("macOS did not add \(Config.appName) to Login Items. Try again, or add it in System Settings → General → Login Items.", error: true)
         }
     }
 
@@ -82,6 +99,7 @@ final class SettingsModel: ObservableObject {
 struct SettingsView: View {
     @ObservedObject var settings: AppSettings
     @ObservedObject var model: SettingsModel
+    @FocusState private var amountFocused: Bool
     private var windowHeight: CGFloat {
         let screen = NSScreen.main?.visibleFrame.height ?? Config.settingsWindowMaxHeight
         return min(Config.settingsWindowMaxHeight, screen - Config.settingsWindowScreenMargin)
@@ -90,6 +108,31 @@ struct SettingsView: View {
     private let refresh = Timer.publish(every: Config.settingsRefreshSeconds, on: .main, in: .common).autoconnect()
 
     var body: some View {
+        // The settings scroll above; the credit sits in its own footer below them, so the
+        // two never overlap.
+        VStack(spacing: 0) {
+            settingsForm
+            Divider()
+            Signature()
+                .padding(.vertical, 10)
+        }
+        // A fixed height makes the form scroll; without it the window grows past the screen.
+        .frame(width: Config.settingsWindowWidth, height: windowHeight)
+        .onReceive(refresh) { _ in model.refreshPermissions() }
+        .onAppear(perform: showAmount)
+        .onChange(of: settings.idleSeconds) { _, _ in showAmount() }
+        .onChange(of: amountFocused) { _, focused in if !focused { commitAmount() } }
+        .onChange(of: model.idleUnit) { _, newUnit in
+            // Switching to minutes rounds to whole minutes, so the box never shows 0.
+            if newUnit == .minutes {
+                let minutes = max(1, Int((Double(settings.idleSeconds) / 60).rounded()))
+                settings.idleSeconds = IdleTime.clamp(minutes * 60)
+            }
+            showAmount()
+        }
+    }
+
+    private var settingsForm: some View {
         Form {
             Section {
                 AppHeader(subtitle: "Locks the keyboard and trackpad clicks while your Mac keeps working.")
@@ -98,11 +141,11 @@ struct SettingsView: View {
                 Toggle("Lock by itself when I'm away", isOn: $settings.autoLock)
                 HStack {
                     Text("Lock after")
-                    TextField("", value: amount, format: .number)
+                    TextField("", text: $model.amountText)
+                        .focused($amountFocused)
+                        .onSubmit(commitAmount)
                         .frame(width: 56)
                         .multilineTextAlignment(.trailing)
-                    Stepper("", value: amount, in: amountRange)
-                        .labelsHidden()
                     Picker("", selection: $model.idleUnit) {
                         Text("seconds").tag(IdleTime.Unit.seconds)
                         Text("minutes").tag(IdleTime.Unit.minutes)
@@ -120,6 +163,9 @@ struct SettingsView: View {
                        isOn: $settings.showClickSign)
                 Toggle("Show a glowing lock in the top-right corner while locked",
                        isOn: $settings.showCornerLock)
+                Toggle("Open \(Config.appName) when I log in", isOn: Binding(
+                    get: { model.opensAtLogin },
+                    set: { model.setOpensAtLogin($0) }))
                 Button("Lock now") { model.onLockNow() }
                     .disabled(!model.passwordIsSet || !model.accessibilityOK)
             }
@@ -157,7 +203,7 @@ struct SettingsView: View {
                 TextField("Text they see", text: $settings.surpriseText,
                           prompt: Text(Config.defaultSurpriseText))
                     .disabled(!settings.surpriseEnabled)
-                Text("While locked, Cmd+Space or the Spotlight icon in the menu bar opens a look-alike search with your apps. Whatever they pick, no app opens: they get this text with confetti.")
+                Text("While locked, Cmd+Space or the Spotlight icon in the menu bar opens a look-alike search with your apps. Whatever they pick, no app opens: they see this text on a lock card. A click on the Dock or Stage Manager shows it too.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
@@ -178,32 +224,26 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .safeAreaInset(edge: .bottom) {
-            Signature().padding(.bottom, 12)
+    }
+
+    private func showAmount() {
+        model.amountText = String(amount.wrappedValue)
+    }
+
+    /// Saves what was typed (digits only, kept within the allowed range); anything else
+    /// puts the saved value back in the box.
+    private func commitAmount() {
+        let text = model.amountText.trimmingCharacters(in: .whitespaces)
+        if let typed = Int(text), typed > 0 {
+            amount.wrappedValue = typed
         }
-        // A fixed height makes the form scroll; without it the window grows past the screen.
-        .frame(width: Config.settingsWindowWidth, height: windowHeight)
-        .fixedSize(horizontal: false, vertical: true)
-        .onReceive(refresh) { _ in model.refreshPermissions() }
-        .onChange(of: model.idleUnit) { _, newUnit in
-            // Switching to minutes rounds to whole minutes, so the box never shows 0.
-            if newUnit == .minutes {
-                let minutes = max(1, Int((Double(settings.idleSeconds) / 60).rounded()))
-                settings.idleSeconds = IdleTime.clamp(minutes * 60)
-            }
-        }
+        showAmount()
     }
 
     /// The number in the box, in the chosen unit; stored as seconds.
     private var amount: Binding<Int> {
         Binding(get: { settings.idleSeconds / model.idleUnit.seconds },
-                set: { settings.idleSeconds = IdleTime.clamp($0 * model.idleUnit.seconds) })
-    }
-
-    private var amountRange: ClosedRange<Int> {
-        let range = Config.idleSecondsRange
-        let step = model.idleUnit.seconds
-        return max(1, range.lowerBound / step)...(range.upperBound / step)
+                set: { settings.idleSeconds = IdleTime.seconds(amount: $0, unit: model.idleUnit) })
     }
 
     private func permissionRow(_ name: String, detail: String, ok: Bool,

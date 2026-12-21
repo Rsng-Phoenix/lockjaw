@@ -25,16 +25,6 @@ enum AppSearch {
     }
 }
 
-extension AppSearch {
-    /// The decoy names still missing from the installed apps (case ignored, and a decoy
-    /// counts as present when an installed name contains it).
-    static func missingDecoys(installed: [String], decoys: [String]) -> [String] {
-        decoys.filter { decoy in
-            !installed.contains { $0.localizedCaseInsensitiveContains(decoy) }
-        }
-    }
-}
-
 /// The invisible spot in the bottom-right corner of each screen that opens the
 /// Touch ID / Mac password panel. Quartz coordinates (y grows downward).
 enum CornerSpot {

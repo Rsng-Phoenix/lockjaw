@@ -66,6 +66,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         idleWatcher.onIdle = { [weak self] in self?.lockNow(fromIdle: true) }
         idleWatcher.mouseMovementCounts = { [weak self] in self?.settings.mouseMovementCounts ?? true }
         idleWatcher.start()
+        lockController.watchSystemLock()
 
         setUpStatusItem()
         // While locked, warn in the menu bar if another app's secure typing hides keys from us.

@@ -1,7 +1,8 @@
 import Foundation
 
 /// The app used to be called "KeyLock" (another app ID). On start, before any setting is
-/// read, copy what that app saved: its settings, and its password hash from the Keychain.
+/// read, copy what that app saved: its settings, and its password hash from the Keychain
+/// (also this app's own earlier Keychain item) into the private password file.
 /// Safe to run on every start: it copies only what the new app does not have yet.
 enum LegacyMigration {
     static func run() {
@@ -20,43 +21,51 @@ enum LegacyMigration {
         log.notice("migration.settings copied=\(copy.count, privacy: .public)")
     }
 
+    /// Moves the password hash into the private file, once: from this app's earlier
+    /// Keychain item, or else from the old KeyLock's.
     private static func copyPasswordHash() {
         let defaults = UserDefaults.standard
+        if PasswordStore.exists {
+            defaults.set(true, forKey: SettingsKeys.passwordMovedToFile)
+            return
+        }
+        guard !defaults.bool(forKey: SettingsKeys.passwordMovedToFile) else { return }
         let declined = defaults.bool(forKey: SettingsKeys.legacyPasswordDeclined)
-        let newItemExists: Bool
-        if case .missing = PasswordStore.read(service: Config.keychainService) {
-            newItemExists = false
-        } else {
-            newItemExists = true   // found, or unreadable: never overwrite it
+        // This app's own earlier item is always tried; "declined" was about KeyLock's.
+        var sources = [Config.keychainService]
+        if PasswordMigration.shouldReadOld(declined: declined, newItemExists: false) {
+            sources.append(Config.legacyBundleID)
         }
-        guard PasswordMigration.shouldReadOld(declined: declined, newItemExists: newItemExists) else {
-            return
-        }
-        // The old item trusts the old app, so macOS may ask the owner once to allow this.
-        let old = PasswordStore.read(service: Config.legacyBundleID)
-        let outcome: PasswordMigration.OldItem
-        switch old {
-        case .found: outcome = .found
-        case .missing: outcome = .missing
-        case .refused(let status): outcome = .refused(status)
-        }
-        switch PasswordMigration.step(old: outcome) {
-        case .copy:
-            guard case .found(let record) = old else { return }
-            do {
-                try PasswordStore.save(record)
-                log.notice("migration.password copied")
-            } catch {
-                log.error("migration.password save-failed")
+        for service in sources {
+            let old = PasswordStore.readKeychain(service: service)
+            let outcome: PasswordMigration.OldItem
+            switch old {
+            case .found: outcome = .found
+            case .missing: outcome = .missing
+            case .refused(let status): outcome = .refused(status)
             }
-        case .nothing:
-            return
-        case .retryLater:
-            log.notice("migration.password retry-later")
-        case .markDeclined:
-            // Don't ask on every start; Settings opens to set a password instead.
-            defaults.set(true, forKey: SettingsKeys.legacyPasswordDeclined)
-            log.notice("migration.password declined")
+            switch PasswordMigration.step(old: outcome) {
+            case .copy:
+                guard case .found(let record) = old else { return }
+                do {
+                    try PasswordStore.save(record)
+                    defaults.set(true, forKey: SettingsKeys.passwordMovedToFile)
+                    log.notice("migration.password moved from=\(service, privacy: .public)")
+                } catch {
+                    log.error("migration.password save-failed")
+                }
+                return
+            case .nothing:
+                continue   // no item here: try the next source
+            case .retryLater:
+                log.notice("migration.password retry-later")
+                return
+            case .markDeclined:
+                // Don't ask on every start; Settings opens to set a password instead.
+                defaults.set(true, forKey: SettingsKeys.legacyPasswordDeclined)
+                log.notice("migration.password declined")
+                return
+            }
         }
     }
 }

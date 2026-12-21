@@ -2,6 +2,30 @@
 
 All notable changes to Lockjaw. Dates are in the form YYYY-MM-DD.
 
+## 1.0.1 — 2026-12-21
+
+### Fixed
+- No more Keychain prompt after every update: the password hash now lives in a private
+  file (`~/Library/Application Support/Lockjaw/password.json`); it moves there by itself.
+- The Settings window fits the screen and scrolls; the credit sits in its own footer.
+- "Lock after" is a plain number box (the up/down arrows did not respond).
+- Finder shows the app's real icon after an update.
+
+### Added
+- "Open Lockjaw when I log in" in Settings.
+- Touch ID starts by itself when the Touch ID button is pressed while locked: keep a finger
+  on it to unlock. Its window can be closed (Cancel or Esc) or switched to the Mac password
+  (Use Mac Password…). The corner panel still works too.
+- The Mac's own lock screen works normally while Lockjaw is locked (Lockjaw steps aside
+  there, and is still locked afterwards); after sleep the lock re-arms itself.
+
+### Changed
+- Lock and unlock animations: a band of liquid glass (macOS's live blur, with lit edges and
+  a faint rainbow fringe) closes in or spreads out with the rings.
+- Made for everyone: the card someone sees when they try to open an app is a neutral lock
+  card that shakes (default text "This Mac is locked"); no confetti, and the fake search
+  lists only apps that are really installed (the built-in decoy names are gone).
+
 ## 1.0.0 — 2026-12-21
 
 First public release (the app was called KeyLock during development).
@@ -28,7 +52,8 @@ First public release (the app was called KeyLock during development).
 
 ### Safety
 - Quitting needs the app's password, Touch ID or the Mac password.
-- The password is stored only as a salted PBKDF2 hash in the login Keychain.
+- The password was stored only as a salted PBKDF2 hash in the login Keychain (moved to a
+  private file in the next version).
 - Settings and the password carry over from the development build (KeyLock).
 
 ### Install

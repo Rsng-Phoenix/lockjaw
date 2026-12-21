@@ -1,13 +1,10 @@
 import AppKit
 
-/// The punchline: a glass card with the owner's text pops up and bursts confetti out of
-/// its edges like a party popper, then it is all gone in under two seconds. Shown
-/// instead of the app the stranger picked. Never takes clicks.
+/// What someone sees instead of the app they tried to open: a glass card with a lock and
+/// the owner's text (default "This Mac is locked") that gives a short "no" shake, like the
+/// macOS login box after a wrong password, then fades. Never takes clicks.
 final class SurpriseReveal {
-    private static let cardSize = NSSize(width: 560, height: 140)
-    private static let confettiColors: [NSColor] = [
-        .systemPink, .systemYellow, .systemGreen, .systemBlue, .systemOrange, .systemPurple,
-    ]
+    private static let cardSize = NSSize(width: 520, height: 150)
 
     private var panel: NSPanel?
     private var hideWork: DispatchWorkItem?
@@ -31,11 +28,12 @@ final class SurpriseReveal {
                             y: (frame.height - Self.cardSize.height) / 2,
                             width: Self.cardSize.width, height: Self.cardSize.height)
         root.addSubview(card)
-        let label = Glass.label(text, size: 40, weight: .heavy)
+        let lock = Glass.symbol("lock.fill", size: 30, color: .white)
+        lock.frame = NSRect(x: 0, y: Self.cardSize.height - 62, width: Self.cardSize.width, height: 36)
+        card.addSubview(lock)
+        let label = Glass.label(text, size: 30, weight: .semibold)
         label.lineBreakMode = .byTruncatingTail
-        // Only the owner's text: they add an emoji to it themselves if they want one.
-        label.frame = NSRect(x: 24, y: (Self.cardSize.height - 52) / 2,
-                             width: Self.cardSize.width - 48, height: 52)
+        label.frame = NSRect(x: 24, y: 30, width: Self.cardSize.width - 48, height: 40)
         card.addSubview(label)
 
         // Pop the card from its centre.
@@ -50,7 +48,7 @@ final class SurpriseReveal {
             pop.duration = pop.settlingDuration
             layer.add(pop, forKey: "pop")
         }
-        root.layer?.addSublayer(popper(around: card.frame))
+        shake(card)
 
         newPanel.alphaValue = 0
         newPanel.orderFrontRegardless()
@@ -74,44 +72,16 @@ final class SurpriseReveal {
         panel = nil
     }
 
-    /// Confetti shot out from all round the card's edge in one short burst; the pieces
-    /// arc out, fall a little and fade.
-    private func popper(around card: NSRect) -> CAEmitterLayer {
-        let emitter = CAEmitterLayer()
-        emitter.emitterPosition = CGPoint(x: card.midX, y: card.midY)
-        emitter.emitterShape = .rectangle
-        emitter.emitterMode = .outline
-        emitter.emitterSize = card.size
-        emitter.emitterCells = Self.confettiColors.map { color in
-            let cell = CAEmitterCell()
-            cell.contents = Self.piece(color: color)
-            cell.birthRate = 70
-            cell.lifetime = 1.3
-            cell.lifetimeRange = 0.3
-            cell.velocity = 340
-            cell.velocityRange = 160
-            cell.emissionRange = .pi * 2
-            cell.yAcceleration = -520
-            cell.alphaSpeed = -0.7
-            cell.spin = 4
-            cell.spinRange = 8
-            cell.scale = 0.8
-            cell.scaleRange = 0.35
-            return cell
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + Config.surpriseBurstSeconds) {
-            emitter.birthRate = 0
-        }
-        return emitter
-    }
-
-    private static func piece(color: NSColor) -> CGImage? {
-        let size = NSSize(width: 8, height: 14)
-        let image = NSImage(size: size, flipped: false) { rect in
-            color.setFill()
-            NSBezierPath(roundedRect: rect, xRadius: 2, yRadius: 2).fill()
-            return true
-        }
-        return image.cgImage(forProposedRect: nil, context: nil, hints: nil)
+    /// A quick side-to-side "no" that settles, after the card has popped in.
+    private func shake(_ card: NSView) {
+        guard let layer = card.layer,
+              !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        let distance = Config.surpriseShakeDistance
+        let shake = CAKeyframeAnimation(keyPath: "transform.translation.x")
+        shake.values = [0, -distance, distance, -distance * 0.6, distance * 0.6, -distance * 0.25, 0]
+        shake.duration = Config.surpriseShakeSeconds
+        shake.beginTime = CACurrentMediaTime() + Config.surpriseShakeDelay
+        shake.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        layer.add(shake, forKey: "shake")
     }
 }

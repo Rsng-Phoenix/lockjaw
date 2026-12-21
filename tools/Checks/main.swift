@@ -159,7 +159,7 @@ check("corner spot misses top-right", !spot.contains(CGPoint(x: 1500, y: 5)))
 let second = CGRect(x: 1512, y: -200, width: 1920, height: 1080)
 check("corner spot on a second screen",
       CornerSpot.rect(screen: second, size: 60).contains(CGPoint(x: 3420, y: 870)))
-check("empty surprise text falls back", SurpriseText.display("  ") == "No Party, Sorry")
+check("empty surprise text falls back", SurpriseText.display("  ") == Config.defaultSurpriseText)
 check("custom surprise text kept", SurpriseText.display(" Nice try ") == "Nice try")
 check("long surprise text cut", SurpriseText.display(String(repeating: "a", count: 200)).count
       == Config.surpriseTextMaxLength)
@@ -171,19 +171,23 @@ check("wait in range kept", IdleTime.clamp(45) == 45)
 check("45 s shown in seconds", IdleTime.naturalUnit(for: 45) == .seconds)
 check("120 s shown in minutes", IdleTime.naturalUnit(for: 120) == .minutes)
 check("90 s shown in seconds", IdleTime.naturalUnit(for: 90) == .seconds)
+check("huge typed minutes don't overflow", IdleTime.seconds(amount: Int.max, unit: .minutes)
+      == Config.idleSecondsRange.upperBound)
+check("typed seconds kept in range", IdleTime.seconds(amount: 2, unit: .seconds)
+      == Config.idleSecondsRange.lowerBound)
+check("typed minutes become seconds", IdleTime.seconds(amount: 3, unit: .minutes) == 180)
 check("describe seconds", IdleTime.describe(45) == "45 s")
 check("describe minutes", IdleTime.describe(120) == "2 min")
 check("describe mixed", IdleTime.describe(90) == "1 min 30 s")
 
-// --- Decoys
-check("installed Zoho covers the Zoho decoy",
-      AppSearch.missingDecoys(installed: ["Zoho Mail - Desktop", "Notes"],
-                              decoys: ["Zoho Mail", "Trident"]) == ["Trident"])
-check("both decoys added when neither installed",
-      AppSearch.missingDecoys(installed: ["Notes"], decoys: ["Zoho Mail", "Trident"])
-      == ["Zoho Mail", "Trident"])
-check("decoy match ignores case",
-      AppSearch.missingDecoys(installed: ["trident"], decoys: ["Trident"]).isEmpty)
+// --- Power / Touch ID button starts Touch ID (data1: key type << 16 | state << 8)
+check("power key press seen", InputRules.isPowerKeyPress(subtype: 8, data1: (6 << 16) | (0x0A << 8)))
+check("power key release ignored", !InputRules.isPowerKeyPress(subtype: 8, data1: (6 << 16) | (0x0B << 8)))
+check("power key subtype seen", InputRules.isPowerKeyPress(subtype: 1, data1: 0))
+check("Touch ID button press seen", InputRules.isPowerKeyPress(subtype: 16, data1: 0))
+check("a click is not the power key", !InputRules.isPowerKeyPress(subtype: 7, data1: 0))
+check("volume is not the power key", !InputRules.isPowerKeyPress(subtype: 8, data1: (0 << 16) | (0x0A << 8)))
+check("power key stays blocked", InputRules.decideSystemDefined(subtype: 8, data1: 6 << 16) == .block)
 
 // --- Mouse movement setting (R3)
 check("mouse movement counts when on",

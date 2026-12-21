@@ -62,6 +62,13 @@ enum Config {
     /// Size of the invisible bottom-right spot that opens the unlock panel.
     static let cornerSpotSize: CGFloat = 60
     static let unlockPanelSeconds: TimeInterval = 45
+    /// After the power / Touch ID button or a click starts Touch ID while locked, how long
+    /// it keeps listening for a finger before it stops (the next press starts it again).
+    static let touchIDListenSeconds: TimeInterval = 30
+    /// macOS process that draws the Touch ID window; clicks may reach it while it is open
+    /// (its Cancel and "Use Mac Password…" buttons). Checked on macOS 27.
+    static let touchIDWindowOwner = "coreautha"
+    static let touchIDFallbackTitle = "Use Mac Password…"
     /// The unlock ripple: water-drop rings from the centre of each screen past its corners.
     static let unlockAnimationSeconds: TimeInterval = 1.3
     static let unlockRippleRings = 4
@@ -74,6 +81,14 @@ enum Config {
     static let pulseRadius: CGFloat = 16
     static let flightDotRadius: CGFloat = 12
     static let ringCoverPadding: CGFloat = 60
+    /// The liquid-glass band: how wide it is, and how much brighter the glass edge is.
+    static let glassBandWidth: CGFloat = 120
+    static let glassEdgeWidth: CGFloat = 2
+    /// The faint rainbow fringe at the band's edges (points apart), like light in glass.
+    static let glassFringeOffset: CGFloat = 2.5
+    static let glassOuterEdgeAlpha: CGFloat = 0.75
+    static let glassInnerEdgeAlpha: CGFloat = 0.45
+    static let glassFringeAlpha: CGFloat = 0.35
     /// Parts of the unlock ripple's length: the drop's splash, and the faint sheen.
     static let unlockSplashShare: Double = 0.3
     static let unlockSheenShare: Double = 0.8
@@ -91,20 +106,24 @@ enum Config {
     static let settingsRefreshSeconds: TimeInterval = 2
 
     // Surprise: the fake search (Cmd+Space or the Spotlight menu bar icon) and its reveal
-    static let defaultSurpriseText = "No Party, Sorry"
+    static let defaultSurpriseText = "This Mac is locked"
     static let surpriseTextMaxLength = 60
     static let surpriseResultsLimit = 6
     static let surpriseRevealSeconds: TimeInterval = 1.8
-    /// How long the card keeps throwing confetti: one quick party-popper burst.
-    static let surpriseBurstSeconds: TimeInterval = 0.12
+    /// The card's "no" shake, like the macOS login box after a wrong password.
+    static let surpriseShakeSeconds: TimeInterval = 0.45
+    static let surpriseShakeDistance: CGFloat = 14
+    static let surpriseShakeDelay: TimeInterval = 0.12
     static let surpriseSearchSeconds: TimeInterval = 45
     /// Folders whose apps the fake search lists (names and icons only; nothing is opened),
     /// including sub-folders of your own (e.g. /Applications/Work), down to this many levels.
     static let surpriseAppFolders = ["/Applications", "/System/Applications", "~/Applications"]
     static let surpriseAppFolderDepth = 3
-    /// Always listed in the fake search, installed or not, so the bait is there to find.
-    /// Skipped when an installed app already carries the name (e.g. "Zoho Mail - Desktop").
-    static let surpriseDecoyApps = ["Zoho Mail", "Trident"]
+    /// Posted by macOS when its own lock screen appears and goes away. Only a hint: the
+    /// real state is read from the session, and re-read this often while it is up.
+    static let systemScreenLockedNotification = "com.apple.screenIsLocked"
+    static let systemScreenUnlockedNotification = "com.apple.screenIsUnlocked"
+    static let systemLockRecheckSeconds: TimeInterval = 1
     /// App that owns the Spotlight icon in the menu bar, and how long to wait for macOS
     /// to say what was clicked there.
     static let spotlightBundleID = "com.apple.Spotlight"
@@ -116,6 +135,10 @@ enum Config {
     // Keychain item holding the password hash
     static let keychainService = bundleID
     static let keychainAccount = "unlock-password"
+    /// Where the password hash is kept: a private file (only the owner's account can read
+    /// it) in ~/Library/Application Support/<appName>/. Earlier builds used the Keychain,
+    /// which asked again after every update; that item is read once to move it here.
+    static let passwordFileName = "password.json"
 
     // Testing aid: `--safety-unlock-after <seconds>` unlocks by itself after that time.
     static let safetyUnlockArgument = "--safety-unlock-after"

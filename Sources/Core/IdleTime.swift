@@ -9,6 +9,13 @@ enum IdleTime {
         var seconds: Int { self == .minutes ? 60 : 1 }
     }
 
+    /// A typed amount in the chosen unit, as seconds in the allowed range. The amount is
+    /// capped before multiplying, so a huge number can't overflow.
+    static func seconds(amount: Int, unit: Unit) -> Int {
+        let largest = Config.idleSecondsRange.upperBound / unit.seconds
+        return clamp(min(max(amount, 0), largest) * unit.seconds)
+    }
+
     static func clamp(_ seconds: Int) -> Int {
         min(max(seconds, Config.idleSecondsRange.lowerBound), Config.idleSecondsRange.upperBound)
     }

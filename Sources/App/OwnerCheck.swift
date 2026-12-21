@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import LocalAuthentication
 import OpenDirectory
@@ -8,14 +9,17 @@ import OpenDirectory
 final class TouchIDUnlock {
     private var context: LAContext?
 
+    var isListening: Bool { context != nil }
+
     var isAvailable: Bool {
         LAContext().canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil)
     }
 
-    func start(onSuccess: @escaping () -> Void) {
+    /// onFallback: the owner chose "Use Mac Password…" in macOS's Touch ID window.
+    func start(onSuccess: @escaping () -> Void, onFallback: @escaping () -> Void) {
         cancel()
         let newContext = LAContext()
-        newContext.localizedFallbackTitle = ""
+        newContext.localizedFallbackTitle = Config.touchIDFallbackTitle
         newContext.localizedCancelTitle = "Close"
         var error: NSError?
         guard newContext.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics,
@@ -24,13 +28,17 @@ final class TouchIDUnlock {
             return
         }
         context = newContext
+        log.notice("touchid.started")
         newContext.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics,
                                   localizedReason: "unlock the keyboard") { [weak self] ok, error in
             DispatchQueue.main.async {
+                log.notice("touchid.answer ok=\(ok, privacy: .public) code=\((error as NSError?)?.code ?? 0, privacy: .public)")
                 guard let self, self.context === newContext else { return }
                 self.context = nil
                 if ok {
                     onSuccess()
+                } else if (error as? LAError)?.code == .userFallback {
+                    onFallback()
                 } else {
                     log.notice("touchid.ended code=\((error as NSError?)?.code ?? 0, privacy: .public)")
                 }
@@ -41,6 +49,21 @@ final class TouchIDUnlock {
     func cancel() {
         context?.invalidate()
         context = nil
+    }
+
+    /// Where macOS's Touch ID window is on screen (Quartz coordinates), while listening.
+    /// Reads only window positions and owners, never their content.
+    var windowRects: [CGRect] {
+        guard isListening,
+              let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
+                                                       kCGNullWindowID) as? [[String: Any]]
+        else { return [] }
+        return windows.compactMap { window in
+            guard window[kCGWindowOwnerName as String] as? String == Config.touchIDWindowOwner,
+                  let bounds = window[kCGWindowBounds as String] as? NSDictionary
+            else { return nil }
+            return CGRect(dictionaryRepresentation: bounds)
+        }
     }
 }
 

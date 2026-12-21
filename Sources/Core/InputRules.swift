@@ -85,6 +85,15 @@ enum InputRules {
     ]
     /// NX_SUBTYPE_AUX_CONTROL_BUTTONS: the subtype carrying the special keys above.
     static let specialKeySubtype = 8
+    /// The power / Touch ID button: NX_SUBTYPE_POWER_KEY on its own, or NX_KEYTYPE_POWER
+    /// among the special keys. Still blocked; pressing it starts Touch ID while locked.
+    static let powerKeySubtype = 1
+    static let powerKeyType = 6
+    /// Macs with a Touch ID button report a press of it with this subtype (seen on a
+    /// MacBook running macOS 27; key type 0).
+    static let touchIDButtonSubtype = 16
+    /// Special-key state in data1: 0x0A pressed, 0x0B released.
+    static let specialKeyDownState = 0x0A
 
     /// Real keyboards and trackpads have no sending process (pid 0). Remote desktop
     /// tools and agents post events from a process, and those always pass.
@@ -98,6 +107,17 @@ enum InputRules {
 
     static func specialKeyType(data1: Int) -> Int {
         (data1 >> 16) & 0xFFFF
+    }
+
+    static func specialKeyIsDown(data1: Int) -> Bool {
+        (data1 & 0xFF00) >> 8 == specialKeyDownState
+    }
+
+    /// The power / Touch ID button was pressed (not released).
+    static func isPowerKeyPress(subtype: Int, data1: Int) -> Bool {
+        if subtype == powerKeySubtype || subtype == touchIDButtonSubtype { return true }
+        return subtype == specialKeySubtype && specialKeyType(data1: data1) == powerKeyType
+            && specialKeyIsDown(data1: data1)
     }
 
     static func decideSystemDefined(subtype: Int, data1: Int) -> InputDecision {

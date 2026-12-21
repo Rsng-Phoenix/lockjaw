@@ -1,13 +1,19 @@
 import AppKit
 
 /// The lock and unlock animations, on every screen, never taking clicks.
-/// - Lock: rings close in from beyond the corners to the centre and meet in a pulse; with
-///   the corner lock on, the glow then flies up into it.
+/// - Lock: a band of liquid glass (macOS's live blur, with lit edges) and soft rings close in
+///   from beyond the corners and meet in a pulse; with the corner lock on, the glow then
+///   flies up into it.
 /// - Unlock: the reverse: the corner lock flies to the centre and lands as a water drop,
-///   and soft rings spread out past the corners.
+///   and the glass band and rings spread out past the corners.
 /// When each part runs comes from LockTimeline / UnlockTimeline. With macOS "Reduce
 /// motion" on, both become a short, gentle fade.
 final class LockOverlay {
+    /// Spreading out: fast start, long gentle finish. Closing in: slow at the edges, faster
+    /// towards the centre, like water drawing in.
+    private static let spreading = CAMediaTimingFunction(controlPoints: 0.1, 0.55, 0.25, 1)
+    private static let closing = CAMediaTimingFunction(controlPoints: 0.55, 0, 0.85, 0.45)
+
     private var panels: [NSPanel] = []
     private let water = Glass.water
     private var spaceObserver: NSObjectProtocol?
@@ -35,13 +41,15 @@ final class LockOverlay {
     /// corner: where the corner lock sits (screen coordinates), or nil when it is off.
     func playUnlock(from corner: NSPoint?) {
         let timeline = UnlockTimeline(flies: corner != nil)
-        play(duration: timeline.end) { canvas, screen in
+        play(duration: timeline.end) { canvas, screen, glass in
             let size = screen.frame.size
             let centre = CGPoint(x: size.width / 2, y: size.height / 2)
             if let start = corner.flatMap({ self.local($0, on: screen) }) {
                 self.drawFlight(on: canvas, from: start, to: centre, startScale: 0.5, endScale: 1,
                                 delay: 0, duration: timeline.rippleStart)
             }
+            self.drawGlassBand(glass, on: canvas, size: size, growing: true,
+                               delay: timeline.rippleStart, duration: Config.unlockAnimationSeconds)
             self.drawUnlock(on: canvas, size: size, timeline: timeline)
         }
     }
@@ -51,9 +59,11 @@ final class LockOverlay {
     /// appears exactly where and when the glow arrives.
     func playLock(toward corner: NSPoint?, landed: @escaping () -> Void) {
         let timeline = LockTimeline(flies: corner != nil)
-        play(duration: timeline.end) { canvas, screen in
+        play(duration: timeline.end) { canvas, screen, glass in
             let size = screen.frame.size
             let centre = CGPoint(x: size.width / 2, y: size.height / 2)
+            self.drawGlassBand(glass, on: canvas, size: size, growing: false,
+                               delay: 0, duration: timeline.ringsEnd)
             self.drawLock(on: canvas, size: size, timeline: timeline)
             if let flightStart = timeline.flightStart,
                let end = corner.flatMap({ self.local($0, on: screen) }) {
@@ -71,7 +81,8 @@ final class LockOverlay {
         NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     }
 
-    private func play(duration: TimeInterval, draw: @escaping (CALayer, NSScreen) -> Void) {
+    private func play(duration: TimeInterval,
+                      draw: @escaping (_ canvas: CALayer, _ screen: NSScreen, _ glass: CAShapeLayer) -> Void) {
         panels.forEach { $0.orderOut(nil) }
         let total = reduceMotion ? Config.reducedMotionSeconds : duration
         panels = NSScreen.screens.map { screen in
@@ -81,12 +92,15 @@ final class LockOverlay {
             let root = NSView(frame: NSRect(origin: .zero, size: screen.frame.size))
             root.wantsLayer = true
             panel.contentView = root
-            if let canvas = root.layer {
-                if reduceMotion {
-                    drawFade(on: canvas, size: screen.frame.size, duration: total)
-                } else {
-                    draw(canvas, screen)
-                }
+            // The glass view goes underneath; the rings, glow and edges are drawn on top in
+            // a layer-hosting view of their own. (Layers added by hand to a view that also has
+            // subviews are dropped by AppKit, which made the whole animation disappear.)
+            let glass = reduceMotion ? nil : addGlass(to: root)
+            let canvas = addCanvas(to: root)
+            if let glass {
+                draw(canvas, screen, glass)
+            } else {
+                drawFade(on: canvas, size: screen.frame.size, duration: total)
             }
             return panel
         }
@@ -96,6 +110,98 @@ final class LockOverlay {
             [weak self] in
             shown.forEach { $0.orderOut(nil) }
             self?.panels.removeAll { panel in shown.contains { $0 === panel } }
+        }
+    }
+
+    // MARK: Liquid glass
+
+    /// A full-screen layer of macOS's own live glass (the frosted material of menus and the
+    /// Dock: it blurs whatever is on screen behind it, without the app reading the screen),
+    /// shown only through the returned mask.
+    private func addGlass(to root: NSView) -> CAShapeLayer {
+        let glass = NSVisualEffectView(frame: root.bounds)
+        glass.material = .fullScreenUI
+        glass.blendingMode = .behindWindow
+        glass.state = .active
+        glass.wantsLayer = true
+        root.addSubview(glass)
+        let mask = CAShapeLayer()
+        mask.fillRule = .evenOdd
+        mask.fillColor = NSColor.black.cgColor
+        mask.frame = root.bounds
+        mask.opacity = 0
+        glass.layer?.mask = mask
+        return mask
+    }
+
+    /// A view whose layer is ours alone (layer-hosting), so AppKit never removes what we
+    /// draw into it.
+    private func addCanvas(to root: NSView) -> CALayer {
+        let host = NSView(frame: root.bounds)
+        let layer = CALayer()
+        layer.frame = root.bounds
+        host.layer = layer
+        host.wantsLayer = true
+        root.addSubview(host)
+        return layer
+    }
+
+    /// A ring of the given middle radius and width, as one shape (outer circle minus inner).
+    private func bandPath(centre: CGPoint, radius: CGFloat, width: CGFloat) -> CGPath {
+        let outer = max(radius + width / 2, 0.5)
+        let inner = max(radius - width / 2, 0.25)
+        let path = CGMutablePath()
+        path.addEllipse(in: CGRect(x: centre.x - outer, y: centre.y - outer, width: outer * 2, height: outer * 2))
+        path.addEllipse(in: CGRect(x: centre.x - inner, y: centre.y - inner, width: inner * 2, height: inner * 2))
+        return path
+    }
+
+    /// The band of glass travelling out from the centre (unlock) or in from the edges
+    /// (lock), with lit edges and a faint rainbow fringe like light passing through glass.
+    private func drawGlassBand(_ glass: CAShapeLayer, on canvas: CALayer, size: CGSize,
+                               growing: Bool, delay: TimeInterval, duration: TimeInterval) {
+        let centre = CGPoint(x: size.width / 2, y: size.height / 2)
+        let far = coverRadius(size) + Config.glassBandWidth
+        let (from, to): (CGFloat, CGFloat) = growing ? (0, far) : (far, 0)
+        let width = Config.glassBandWidth
+        let timing = growing ? Self.spreading : Self.closing
+        let fade: [Float] = [0, 1, 1, 0]
+        let fadeTimes: [NSNumber] = [0, 0.1, 0.75, 1]
+
+        func animate(_ layer: CAShapeLayer, radiusOffset: CGFloat, bandWidth: CGFloat) {
+            let move = CABasicAnimation(keyPath: "path")
+            move.fromValue = bandPath(centre: centre, radius: from + radiusOffset, width: bandWidth)
+            move.toValue = bandPath(centre: centre, radius: to + radiusOffset, width: bandWidth)
+            move.timingFunction = timing
+            let opacity = CAKeyframeAnimation(keyPath: "opacity")
+            opacity.values = fade
+            opacity.keyTimes = fadeTimes
+            let group = CAAnimationGroup()
+            group.animations = [move, opacity]
+            group.duration = duration
+            group.beginTime = CACurrentMediaTime() + delay
+            group.fillMode = .backwards
+            layer.add(group, forKey: "band")
+        }
+
+        animate(glass, radiusOffset: 0, bandWidth: width)
+
+        // Lit edges: a bright line at each side of the band, and a faint pink / cyan pair
+        // just apart, the way glass splits light at its edge.
+        let edges: [(offset: CGFloat, color: NSColor, alpha: CGFloat)] = [
+            (width / 2, .white, Config.glassOuterEdgeAlpha),
+            (-width / 2, .white, Config.glassInnerEdgeAlpha),
+            (width / 2 + Config.glassFringeOffset, .systemPink, Config.glassFringeAlpha),
+            (width / 2 - Config.glassFringeOffset, .systemTeal, Config.glassFringeAlpha),
+        ]
+        for edge in edges {
+            let line = CAShapeLayer()
+            line.frame = CGRect(origin: .zero, size: size)
+            line.fillRule = .evenOdd
+            line.fillColor = edge.color.withAlphaComponent(edge.alpha).cgColor
+            line.opacity = 0
+            canvas.addSublayer(line)
+            animate(line, radiusOffset: edge.offset, bandWidth: Config.glassEdgeWidth)
         }
     }
 
@@ -217,7 +323,7 @@ final class LockOverlay {
         splashGroup.timingFunction = CAMediaTimingFunction(name: .easeOut)
         dropLayers.forEach { $0.add(splashGroup, forKey: "splash") }
 
-        let spreading = CAMediaTimingFunction(controlPoints: 0.1, 0.55, 0.25, 1)
+        let spreading = Self.spreading
         let count = timeline.ringStarts.count
         for (index, start) in timeline.ringStarts.enumerated() {
             for layer in ring(index: index, of: count, radius: radius, centre: centre) {
@@ -241,7 +347,7 @@ final class LockOverlay {
         let centre = CGPoint(x: size.width / 2, y: size.height / 2)
         let radius = coverRadius(size)
         // Starts slow at the edges and speeds up as it closes, like water drawing in.
-        let closing = CAMediaTimingFunction(controlPoints: 0.55, 0, 0.85, 0.45)
+        let closing = Self.closing
         let count = timeline.ringStarts.count
         for (index, start) in timeline.ringStarts.enumerated() {
             for layer in ring(index: index, of: count, radius: radius, centre: centre) {
