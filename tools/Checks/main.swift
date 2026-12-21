@@ -1,0 +1,189 @@
+// Logic checks for KeyLock's core (no keyboard, no screen needed).
+// Run: ./build.sh --checks
+import CoreGraphics
+import Foundation
+
+var failures = 0
+var passed = 0
+
+func check(_ name: String, _ condition: Bool) {
+    if condition {
+        passed += 1
+    } else {
+        failures += 1
+        print("FAIL  \(name)")
+    }
+}
+
+// US-layout key codes for the test password "wolf2026"
+let keyW: UInt16 = 13, keyO: UInt16 = 31, keyL: UInt16 = 37, keyF: UInt16 = 3
+let key2: UInt16 = 19, key0: UInt16 = 29, key6: UInt16 = 22
+let keyA: UInt16 = 0, keyX: UInt16 = 7
+
+func add(_ code: UInt16, shift: Bool = false) -> KeyAction {
+    KeyEntry.action(keyCode: code, shift: shift, command: false, control: false, isRepeat: false)
+}
+
+let password: [KeyToken] = [keyW, keyO, keyL, keyF, key2, key0, key2, key6]
+    .map { KeyToken(keyCode: $0, shift: false) }
+let record = try PasswordHasher.makeRecord(for: password)
+
+func typeAll(_ matcher: PasswordMatcher, _ actions: [KeyAction]) -> Bool {
+    var unlocked = false
+    for action in actions where matcher.handle(action) { unlocked = true }
+    return unlocked
+}
+let passwordKeys = password.map { add($0.keyCode) }
+
+// --- KeyEntry
+check("delete removes last", add(KeyCodes.delete) == .removeLast)
+check("return submits", add(KeyCodes.returnKey) == .submit)
+check("escape cancels", add(KeyCodes.escape) == .cancel)
+check("tab ignored", add(KeyCodes.tab) == .ignore)
+check("F5 (96) ignored", add(96) == .ignore)
+check("arrow (123) ignored", add(123) == .ignore)
+check("command+key ignored",
+      KeyEntry.action(keyCode: keyA, shift: false, command: true, control: false,
+                      isRepeat: false) == .ignore)
+check("key repeat ignored",
+      KeyEntry.action(keyCode: keyA, shift: false, command: false, control: false,
+                      isRepeat: true) == .ignore)
+check("shift is part of the key", add(keyA, shift: true) != add(keyA))
+check("number pad key accepted", add(83) == .add(KeyToken(keyCode: 83, shift: false)))
+
+// --- PasswordMatcher
+check("exact password unlocks", typeAll(PasswordMatcher(record: record), passwordKeys))
+check("password after other keys unlocks",
+      typeAll(PasswordMatcher(record: record), [add(keyA), add(keyX), add(keyA)] + passwordKeys))
+check("typo then delete then rest unlocks",
+      typeAll(PasswordMatcher(record: record),
+              Array(passwordKeys[0..<3]) + [add(keyX), add(KeyCodes.delete)]
+                  + Array(passwordKeys[3...])))
+check("typo kept does not unlock",
+      !typeAll(PasswordMatcher(record: record),
+               Array(passwordKeys[0..<3]) + [add(keyX)] + Array(passwordKeys[3...])))
+check("first 7 keys do not unlock",
+      !typeAll(PasswordMatcher(record: record), Array(passwordKeys.dropLast())))
+check("shifted password does not unlock",
+      !typeAll(PasswordMatcher(record: record), password.map { add($0.keyCode, shift: true) }))
+check("empty input does not unlock", !typeAll(PasswordMatcher(record: record), []))
+check("deletes on empty memory are harmless",
+      typeAll(PasswordMatcher(record: record),
+              [add(KeyCodes.delete), add(KeyCodes.delete)] + passwordKeys))
+let noise = Array(repeating: add(keyA), count: Config.typedKeyMemory * 3)
+check("password after long noise still unlocks",
+      typeAll(PasswordMatcher(record: record), noise + passwordKeys))
+let cleared = PasswordMatcher(record: record)
+_ = typeAll(cleared, Array(passwordKeys[0..<4]))
+cleared.clear()
+check("clear forgets earlier keys", !typeAll(cleared, Array(passwordKeys[4...])))
+
+// --- PasswordHasher
+let again = try PasswordHasher.makeRecord(for: password)
+check("same password, new salt, different hash", again.hash != record.hash)
+check("record stores length, not keys", record.length == 8 && record.hash.count == 32)
+check("record survives save/load",
+      (try? JSONDecoder().decode(PasswordRecord.self,
+                                 from: JSONEncoder().encode(record))) == record)
+check("empty hashes never equal", !PasswordHasher.constantTimeEqual(Data(), Data()))
+let start = Date()
+for _ in 0..<20 { _ = PasswordHasher.matches(password, record: record) }
+let perKeyMs = Date().timeIntervalSince(start) / 20 * 1000
+print("hash check per key: \(String(format: "%.1f", perKeyMs)) ms")
+check("hash check under 20 ms per key",
+      perKeyMs < 20)
+
+// --- InputRules
+check("hardware = pid 0", InputRules.isHardware(sourcePID: 0))
+check("remote / agent input passes", !InputRules.isHardware(sourcePID: 4242))
+let button = CGRect(x: 100, y: 100, width: 64, height: 64)
+check("click on fingerprint button passes",
+      InputRules.decideMouseButton(at: CGPoint(x: 130, y: 130), allowedRects: [button]) == .pass)
+check("click elsewhere blocked",
+      InputRules.decideMouseButton(at: CGPoint(x: 10, y: 10), allowedRects: [button]) == .block)
+check("click with no allowed areas blocked",
+      InputRules.decideMouseButton(at: .zero, allowedRects: []) == .block)
+func special(_ keyType: Int) -> InputDecision {
+    InputRules.decideSystemDefined(subtype: 8, data1: (keyType << 16) | (0x0A << 8))
+}
+for (name, keyType) in [("volume up", 0), ("volume down", 1), ("brightness up", 2),
+                        ("brightness down", 3), ("mute", 7), ("play", 16), ("next", 17),
+                        ("previous", 18)] {
+    check("\(name) allowed", special(keyType) == .pass)
+}
+for (name, keyType) in [("caps lock", 4), ("power", 6), ("eject", 14),
+                        ("keyboard light up", 21), ("keyboard light down", 22),
+                        ("keyboard light toggle", 23)] {
+    check("\(name) blocked", special(keyType) == .block)
+}
+check("other system-defined subtype blocked",
+      InputRules.decideSystemDefined(subtype: 7, data1: 0) == .block)
+let mask = InputRules.blockingMask
+check("mask has key down", mask & (1 << 10) != 0)
+check("mask has system-defined keys", mask & (1 << 14) != 0)
+check("mask leaves mouse movement free", mask & (1 << 5) == 0)
+check("every gesture type is in the mask",
+      InputRules.gestureTypes.allSatisfy { mask & (CGEventMask(1) << CGEventMask($0)) != 0 })
+check("scrolling is not treated as a gesture", !InputRules.gestureTypes.contains(22))
+check("swipe and magnify are gestures",
+      InputRules.gestureTypes.isSuperset(of: [RawEventType.swipe, RawEventType.magnify]))
+
+// --- Shortest allowed password (3 keys)
+let short = [keyA, keyX, keyF].map { KeyToken(keyCode: $0, shift: false) }
+let shortRecord = try PasswordHasher.makeRecord(for: short)
+check("minimum length is 3", Config.minimumPasswordLength == 3)
+check("3-key password unlocks after noise",
+      typeAll(PasswordMatcher(record: shortRecord),
+              [add(keyW), add(keyO)] + short.map { add($0.keyCode) }))
+check("2 of 3 keys do not unlock",
+      !typeAll(PasswordMatcher(record: shortRecord), [add(keyA), add(keyX)]))
+
+// --- Surprise
+let apps = ["Zoho Mail", "Zoom", "Brave Browser", "Notes", "Visual Studio Code", "Xcode"]
+check("search prefers names starting with the text",
+      AppSearch.rank(apps, query: "zo", limit: 6) == ["Zoom", "Zoho Mail"])
+check("search matches a later word", AppSearch.rank(apps, query: "mail", limit: 6) == ["Zoho Mail"])
+check("word start ranks above inside a name", AppSearch.rank(apps, query: "cod", limit: 6)
+      == ["Visual Studio Code", "Xcode"])
+check("search matches inside a name", AppSearch.rank(apps, query: "ode", limit: 6)
+      == ["Xcode", "Visual Studio Code"])
+check("search ignores case and spaces", AppSearch.rank(apps, query: "  BRAVE ", limit: 6)
+      == ["Brave Browser"])
+check("empty search shows nothing", AppSearch.rank(apps, query: " ", limit: 6).isEmpty)
+check("search respects the limit", AppSearch.rank(apps, query: "o", limit: 2).count == 2)
+let screen = CGRect(x: 0, y: 0, width: 1512, height: 982)
+let spot = CornerSpot.rect(screen: screen, size: 60)
+check("corner spot is bottom-right", spot.contains(CGPoint(x: 1500, y: 975)))
+check("corner spot misses the middle", !spot.contains(CGPoint(x: 756, y: 491)))
+check("corner spot misses top-right", !spot.contains(CGPoint(x: 1500, y: 5)))
+let second = CGRect(x: 1512, y: -200, width: 1920, height: 1080)
+check("corner spot on a second screen",
+      CornerSpot.rect(screen: second, size: 60).contains(CGPoint(x: 3420, y: 870)))
+check("empty surprise text falls back", SurpriseText.display("  ") == "No Party, Sorry")
+check("custom surprise text kept", SurpriseText.display(" Nice try ") == "Nice try")
+check("long surprise text cut", SurpriseText.display(String(repeating: "a", count: 200)).count
+      == Config.surpriseTextMaxLength)
+
+// --- Auto-lock wait
+check("wait below 5 s raised to 5", IdleTime.clamp(1) == 5)
+check("wait above 1 hour cut to 1 hour", IdleTime.clamp(99_999) == 3600)
+check("wait in range kept", IdleTime.clamp(45) == 45)
+check("45 s shown in seconds", IdleTime.naturalUnit(for: 45) == .seconds)
+check("120 s shown in minutes", IdleTime.naturalUnit(for: 120) == .minutes)
+check("90 s shown in seconds", IdleTime.naturalUnit(for: 90) == .seconds)
+check("describe seconds", IdleTime.describe(45) == "45 s")
+check("describe minutes", IdleTime.describe(120) == "2 min")
+check("describe mixed", IdleTime.describe(90) == "1 min 30 s")
+
+// --- Decoys
+check("installed Zoho covers the Zoho decoy",
+      AppSearch.missingDecoys(installed: ["Zoho Mail - Desktop", "Notes"],
+                              decoys: ["Zoho Mail", "Trident"]) == ["Trident"])
+check("both decoys added when neither installed",
+      AppSearch.missingDecoys(installed: ["Notes"], decoys: ["Zoho Mail", "Trident"])
+      == ["Zoho Mail", "Trident"])
+check("decoy match ignores case",
+      AppSearch.missingDecoys(installed: ["trident"], decoys: ["Trident"]).isEmpty)
+
+print("\(passed) passed, \(failures) failed")
+exit(failures == 0 ? 0 : 1)

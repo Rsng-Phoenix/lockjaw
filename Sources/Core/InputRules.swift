@@ -1,0 +1,107 @@
+import CoreGraphics
+import Foundation
+
+/// Raw Quartz event type numbers. Some (system-defined, gestures) have no Swift case,
+/// so everything is compared by number.
+enum RawEventType {
+    static let leftMouseDown: UInt32 = 1
+    static let leftMouseUp: UInt32 = 2
+    static let rightMouseDown: UInt32 = 3
+    static let rightMouseUp: UInt32 = 4
+    static let mouseMoved: UInt32 = 5
+    static let leftMouseDragged: UInt32 = 6
+    static let rightMouseDragged: UInt32 = 7
+    static let keyDown: UInt32 = 10
+    static let keyUp: UInt32 = 11
+    static let flagsChanged: UInt32 = 12
+    static let systemDefined: UInt32 = 14
+    static let rotate: UInt32 = 18
+    static let beginGesture: UInt32 = 19
+    static let endGesture: UInt32 = 20
+    static let scrollWheel: UInt32 = 22
+    static let otherMouseDown: UInt32 = 25
+    static let otherMouseUp: UInt32 = 26
+    static let otherMouseDragged: UInt32 = 27
+    static let gesture: UInt32 = 29
+    static let magnify: UInt32 = 30
+    static let swipe: UInt32 = 31
+    static let smartMagnify: UInt32 = 32
+    static let pressure: UInt32 = 34
+    static let tapDisabledByTimeout: UInt32 = 0xFFFF_FFFE
+    static let tapDisabledByUserInput: UInt32 = 0xFFFF_FFFF
+
+    static let mouseButtonDowns: Set<UInt32> = [leftMouseDown, rightMouseDown, otherMouseDown]
+    static let mouseButtonUps: Set<UInt32> = [leftMouseUp, rightMouseUp, otherMouseUp]
+}
+
+enum InputDecision: Equatable {
+    case pass
+    case block
+}
+
+/// The rules for what gets through while locked. Pure functions, so they are tested
+/// in tools/Checks without touching a real keyboard.
+enum InputRules {
+    /// Everything the lock catches. Mouse movement is not in the list, so it always works.
+    static let blockedTypes: [UInt32] = [
+        RawEventType.keyDown, RawEventType.keyUp, RawEventType.flagsChanged,
+        RawEventType.systemDefined,
+        RawEventType.leftMouseDown, RawEventType.leftMouseUp,
+        RawEventType.rightMouseDown, RawEventType.rightMouseUp,
+        RawEventType.otherMouseDown, RawEventType.otherMouseUp,
+        RawEventType.leftMouseDragged, RawEventType.rightMouseDragged,
+        RawEventType.otherMouseDragged, RawEventType.scrollWheel,
+        RawEventType.rotate, RawEventType.beginGesture, RawEventType.endGesture,
+        RawEventType.gesture, RawEventType.magnify, RawEventType.swipe,
+        RawEventType.smartMagnify, RawEventType.pressure,
+    ]
+
+    static var blockingMask: CGEventMask {
+        blockedTypes.reduce(CGEventMask(0)) { $0 | (CGEventMask(1) << CGEventMask($1)) }
+    }
+
+    /// Trackpad gestures (swipes, pinch, rotate). Blocked while locked whatever their source:
+    /// remote desktop and agents never send them, and the system may build them in a
+    /// helper process, which would otherwise make them look like software input.
+    static let gestureTypes: Set<UInt32> = [
+        RawEventType.rotate, RawEventType.beginGesture, RawEventType.endGesture,
+        RawEventType.gesture, RawEventType.magnify, RawEventType.swipe,
+        RawEventType.smartMagnify, RawEventType.pressure,
+    ]
+
+    /// Special-key codes (NX_KEYTYPE_*) that stay allowed: volume, mute, brightness and
+    /// play / next / previous. Keyboard backlight, Caps Lock, power, eject stay blocked.
+    static let allowedSpecialKeys: Set<Int> = [
+        0,  // sound up (F12)
+        1,  // sound down (F11)
+        2,  // brightness up (F2)
+        3,  // brightness down (F1)
+        7,  // mute (F10)
+        16, // play / pause (F8)
+        17, // next (F9)
+        18, // previous (F7)
+        19, // fast forward
+        20, // rewind
+    ]
+    /// NX_SUBTYPE_AUX_CONTROL_BUTTONS: the subtype carrying the special keys above.
+    static let specialKeySubtype = 8
+
+    /// Real keyboards and trackpads have no sending process (pid 0). Remote desktop
+    /// tools and agents post events from a process, and those always pass.
+    static func isHardware(sourcePID: Int64) -> Bool {
+        sourcePID == 0
+    }
+
+    static func decideMouseButton(at location: CGPoint, allowedRects: [CGRect]) -> InputDecision {
+        allowedRects.contains { $0.contains(location) } ? .pass : .block
+    }
+
+    static func specialKeyType(data1: Int) -> Int {
+        (data1 >> 16) & 0xFFFF
+    }
+
+    static func decideSystemDefined(subtype: Int, data1: Int) -> InputDecision {
+        guard subtype == specialKeySubtype else { return .block }
+        return allowedSpecialKeys.contains(specialKeyType(data1: data1)) ? .pass : .block
+    }
+}

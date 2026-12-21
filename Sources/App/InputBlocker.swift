@@ -1,0 +1,123 @@
+import AppKit
+
+protocol InputBlockerDelegate: AnyObject {
+    /// A real key was pressed while locked (it has already been blocked).
+    func blockedKeyDown(_ event: CGEvent, shiftHeld: Bool)
+    /// A real click was blocked (button press, Quartz coordinates).
+    func blockedClick(at location: CGPoint)
+    /// Screen areas (Quartz coordinates) where real clicks may go through.
+    func allowedClickRects() -> [CGRect]
+}
+
+/// Catches real keyboard and trackpad input before any app sees it, and drops it.
+/// Lives only while locked: start() on lock, stop() on unlock. If the app crashes or
+/// is killed, macOS removes the catch and the keyboard works again.
+final class InputBlocker {
+    weak var delegate: InputBlockerDelegate?
+
+    private var tap: CFMachPort?
+    private var source: CFRunLoopSource?
+    private var shiftHeld = false
+    private var isActive = false
+    /// Gesture types already logged during this lock (test aid: one line per type).
+    private var gesturesSeen = Set<UInt32>()
+
+    var isRunning: Bool { tap != nil }
+
+    func start() -> Bool {
+        guard tap == nil else { return true }
+        let callback: CGEventTapCallBack = { _, type, event, refcon in
+            guard let refcon else { return Unmanaged.passUnretained(event) }
+            let blocker = Unmanaged<InputBlocker>.fromOpaque(refcon).takeUnretainedValue()
+            return blocker.handle(type: type, event: event)
+        }
+        guard let newTap = CGEvent.tapCreate(tap: .cghidEventTap, place: .headInsertEventTap,
+                                             options: .defaultTap,
+                                             eventsOfInterest: InputRules.blockingMask,
+                                             callback: callback,
+                                             userInfo: Unmanaged.passUnretained(self).toOpaque())
+        else {
+            log.error("blocker.start.failed reason=no-accessibility-permission")
+            return false
+        }
+        let newSource = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, newTap, 0)
+        CFRunLoopAddSource(CFRunLoopGetMain(), newSource, .commonModes)
+        CGEvent.tapEnable(tap: newTap, enable: true)
+        tap = newTap
+        source = newSource
+        shiftHeld = false
+        gesturesSeen.removeAll()
+        isActive = true
+        return true
+    }
+
+    /// Lets everything through at once, then removes the catch on the next run-loop turn.
+    /// (stop() is often called from inside the catch's own callback, the moment the last
+    /// password key arrives, and removing it from inside that callback is not safe.)
+    func stop() {
+        isActive = false
+        let oldTap = tap
+        let oldSource = source
+        tap = nil
+        source = nil
+        DispatchQueue.main.async {
+            if let oldTap {
+                CGEvent.tapEnable(tap: oldTap, enable: false)
+                CFMachPortInvalidate(oldTap)
+            }
+            if let oldSource {
+                CFRunLoopRemoveSource(CFRunLoopGetMain(), oldSource, .commonModes)
+            }
+        }
+    }
+
+    private func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
+        let raw = type.rawValue
+        let pass = Unmanaged.passUnretained(event)
+
+        if raw == RawEventType.tapDisabledByTimeout || raw == RawEventType.tapDisabledByUserInput {
+            if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
+            log.notice("blocker.reenabled raw=\(raw, privacy: .public)")
+            return pass
+        }
+
+        guard isActive else { return pass }
+        let pid = event.getIntegerValueField(.eventSourceUnixProcessID)
+        if InputRules.gestureTypes.contains(raw) {
+            if gesturesSeen.insert(raw).inserted {
+                log.notice("gesture.blocked type=\(raw, privacy: .public) pid=\(pid, privacy: .public)")
+            }
+            return nil
+        }
+        guard InputRules.isHardware(sourcePID: pid) else { return pass }
+
+        switch raw {
+        case RawEventType.keyDown:
+            delegate?.blockedKeyDown(event, shiftHeld: shiftHeld)
+            return nil
+        case RawEventType.keyUp:
+            return nil
+        case RawEventType.flagsChanged:
+            shiftHeld = event.flags.contains(.maskShift)
+            return nil
+        case RawEventType.systemDefined:
+            guard let nsEvent = NSEvent(cgEvent: event) else { return nil }
+            let decision = InputRules.decideSystemDefined(subtype: Int(nsEvent.subtype.rawValue),
+                                                          data1: nsEvent.data1)
+            return decision == .pass ? pass : nil
+        case _ where RawEventType.mouseButtonDowns.contains(raw)
+            || RawEventType.mouseButtonUps.contains(raw):
+            let rects = delegate?.allowedClickRects() ?? []
+            if InputRules.decideMouseButton(at: event.location, allowedRects: rects) == .pass {
+                return pass
+            }
+            if RawEventType.mouseButtonDowns.contains(raw) {
+                delegate?.blockedClick(at: event.location)
+            }
+            return nil
+        default:
+            // Drags, scrolling and trackpad gestures: dropped, nothing shown.
+            return nil
+        }
+    }
+}
