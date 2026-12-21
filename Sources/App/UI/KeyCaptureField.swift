@@ -2,7 +2,7 @@ import AppKit
 import Carbon
 import SwiftUI
 
-/// The box where a new KeyLock password is typed. It records physical keys + Shift
+/// The box where a new Lockjaw password is typed. It records physical keys + Shift
 /// (the same way the lock reads them), shows only dots, and turns on macOS secure
 /// typing while focused so no other app can read the keys.
 struct KeyCaptureField: NSViewRepresentable {

@@ -2,7 +2,7 @@ import AppKit
 
 /// The lock itself: turns blocking on and off and decides what each blocked key or
 /// click does. Nothing on screen reacts to typing; only these do something:
-/// - the KeyLock password, typed anywhere: unlocks;
+/// - the Lockjaw password, typed anywhere: unlocks;
 /// - a click on the invisible bottom-right corner spot: Touch ID / Mac password panel;
 /// - Cmd+Space or a click on the Spotlight menu bar icon: the Surprise fake search;
 /// - a click on a Dock icon or a Stage Manager thumbnail: the Surprise reveal.
@@ -13,7 +13,7 @@ final class LockController: InputBlockerDelegate {
     }
 
     enum UnlockMethod: String {
-        case keyLockPassword = "keylock-password"
+        case appPassword = "app-password"
         case touchID = "touch-id"
         case macPassword = "mac-password"
         case safetyTimer = "safety-timer"
@@ -38,6 +38,8 @@ final class LockController: InputBlockerDelegate {
     private let touchID = TouchIDUnlock()
     private let searchPanel = SurpriseSearchPanel()
     private let reveal = SurpriseReveal()
+    private let clickSign = ClickSign()
+    private let cornerLock = CornerLock()
     /// The apps the fake search lists (loaded by the app at launch).
     let appCatalog = AppCatalog()
 
@@ -67,9 +69,17 @@ final class LockController: InputBlockerDelegate {
         guard state == .unlocked else { return nil }
         guard let record else { return .noPassword }
         guard blocker.start() else { return .noAccessibility }
+        endPreview()
         matcher = PasswordMatcher(record: record)
         lockSession += 1
         state = .locked
+        let corner = AppSettings.shared.showCornerLock ? cornerLock.centre : nil
+        let session = lockSession
+        overlay.playLock(toward: corner) { [weak self] in
+            guard let self, self.state == .locked, self.lockSession == session,
+                  AppSettings.shared.showCornerLock else { return }
+            self.cornerLock.show()
+        }
         if Permissions.secureTypingIsOn {
             log.warning("lock.secure-typing-on keys-may-pass")
         }
@@ -89,7 +99,10 @@ final class LockController: InputBlockerDelegate {
         unlockPanel.hide()
         closeSearch()
         reveal.hide()
-        overlay.playUnlock()
+        clickSign.hide()
+        let corner = cornerLock.shownCentre
+        cornerLock.hide()
+        overlay.playUnlock(from: corner)
         state = .unlocked
         log.notice("lock.ended method=\(method.rawValue, privacy: .public)")
     }
@@ -106,7 +119,7 @@ final class LockController: InputBlockerDelegate {
                                      control: flags.contains(.maskControl),
                                      isRepeat: isRepeat)
         if matcher?.handle(action) == true {
-            unlock(.keyLockPassword)
+            unlock(.appPassword)
             return
         }
         let isSearchShortcut = keyCode == KeyCodes.space && flags.contains(.maskCommand) && !isRepeat
@@ -124,15 +137,26 @@ final class LockController: InputBlockerDelegate {
             openUnlockPanel(on: screen)
             return
         }
-        guard !unlockPanel.isVisible, AppSettings.shared.surpriseEnabled else { return }
-        switch ClickTarget.at(location) {
+        guard !unlockPanel.isVisible else { return }
+        let target = AppSettings.shared.surpriseEnabled ? ClickTarget.at(location) : .other
+        switch target {
         case .spotlightIcon:
             openSearch(on: Glass.activeScreen)
         case .dock, .stageManager:
             closeSearch()
             showReveal()
         case .other:
-            break
+            showClickSign()
+        }
+    }
+
+    /// Runs on the next turn of the run loop: this is called from inside the input catcher,
+    /// which must return at once or macOS switches it off for being slow.
+    private func showClickSign() {
+        guard AppSettings.shared.showClickSign else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.state == .locked else { return }
+            self.clickSign.show(at: NSEvent.mouseLocation)
         }
     }
 
@@ -324,30 +348,66 @@ final class LockController: InputBlockerDelegate {
     // MARK: Testing aids
 
     /// Shows each screen element in turn without blocking anything (`--preview`).
+    /// True while `--preview` runs; auto-lock waits so a real lock can't cut it short.
+    private(set) var isPreviewing = false
+    private var previewSession = 0
+
+    /// A real lock during `--preview`: drop the preview's remaining steps and screens.
+    private func endPreview() {
+        guard isPreviewing else { return }
+        isPreviewing = false
+        previewSession += 1
+        searchPanel.hide()
+        reveal.hide()
+        unlockPanel.hide()
+        clickSign.hide()
+        cornerLock.hide()
+    }
+
     func preview() {
         guard state == .unlocked else { return }
+        isPreviewing = true
+        let session = previewSession
         let screen = Glass.activeScreen
-        searchPanel.show(on: screen)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
-            guard let self else { return }
-            let results = self.appCatalog.search("zo")
-            self.searchPanel.update(query: "zo", results: results, selected: 0,
-                                    icon: self.appCatalog.icon(for:))
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
-            guard let self else { return }
-            self.searchPanel.hide()
-            self.reveal.show(text: SurpriseText.display(AppSettings.shared.surpriseText))
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 7) { [weak self] in
-            guard let self else { return }
-            self.unlockPanel.show(on: screen, touchIDAvailable: self.touchID.isAvailable)
-            self.unlockPanel.setTypedCount(6)
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in
-            guard let self else { return }
-            self.unlockPanel.hide()
-            self.overlay.playUnlock()
+        // Each step: (pauses before it, in Config.previewStepSeconds, what to show).
+        // Nothing is blocked meanwhile.
+        let steps: [(Double, () -> Void)] = [
+            (0, {
+                let corner = AppSettings.shared.showCornerLock ? self.cornerLock.centre : nil
+                self.overlay.playLock(toward: corner) {
+                    if corner != nil { self.cornerLock.show() }
+                }
+            }),
+            (1, { self.searchPanel.show(on: screen) }),
+            (0.3, {
+                self.searchPanel.update(query: "zo", results: self.appCatalog.search("zo"),
+                                        selected: 0, icon: self.appCatalog.icon(for:))
+            }),
+            (0.9, {
+                self.searchPanel.hide()
+                self.reveal.show(text: SurpriseText.display(AppSettings.shared.surpriseText))
+            }),
+            (1, { self.clickSign.show(at: NSEvent.mouseLocation) }),
+            (0.6, {
+                self.unlockPanel.show(on: screen, touchIDAvailable: self.touchID.isAvailable)
+                self.unlockPanel.setTypedCount(6)
+            }),
+            (1.2, {
+                self.unlockPanel.hide()
+                let corner = self.cornerLock.shownCentre
+                self.cornerLock.hide()
+                self.overlay.playUnlock(from: corner)
+                self.isPreviewing = false
+            }),
+        ]
+        var time: TimeInterval = 0
+        for (pauses, show) in steps {
+            time += pauses * Config.previewStepSeconds
+            // A real lock started meanwhile: stop the preview so it can't unlock-animate it.
+            DispatchQueue.main.asyncAfter(deadline: .now() + time) { [weak self] in
+                guard let self, self.previewSession == session, self.state == .unlocked else { return }
+                show()
+            }
         }
     }
 

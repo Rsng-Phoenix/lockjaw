@@ -3,15 +3,23 @@ import Foundation
 /// Every tunable number in one place. Values the owner changes live in Settings
 /// (AppSettings); these are the technical limits and timings around them.
 enum Config {
-    static let bundleID = "io.github.rsng-phoenix.keylock"
+    static let appName = "Lockjaw"
+    static let bundleID = "io.github.rsng-phoenix.lockjaw"
+    /// The app's earlier name and ID ("KeyLock"): read once to carry settings and the
+    /// password hash over, and to spot an old copy still running.
+    static let legacyAppName = "KeyLock"
+    static let legacyBundleID = "io.github.rsng-phoenix.keylock"
+    /// The app's mark inside its own windows: dark in dark mode, light in light mode.
+    static let markResourceDark = "AppMark-dark"
+    static let markResourceLight = "AppMark-light"
 
     // Auto-lock
-    /// Time without real keyboard or trackpad use before KeyLock locks, in seconds.
+    /// Time without real keyboard or trackpad use before the app locks, in seconds.
     static let defaultIdleSeconds = 60
     static let idleSecondsRange = 5...3600
     static let idleCheckSeconds: TimeInterval = 1
 
-    // KeyLock password
+    // The app password
     static let minimumPasswordLength = 3
     static let maximumPasswordLength = 64
     /// How many recent key presses are kept in memory while locked (never saved).
@@ -20,10 +28,37 @@ enum Config {
     /// PBKDF2 rounds. Checked on every key press, so it must stay a few milliseconds.
     static let hashRounds: UInt32 = 20_000
 
+    // Quitting needs the app password; pause after a wrong one.
+    static let quitWrongPasswordPause: TimeInterval = 1
+
     // Mac password fallback: pause before the next try, by number of wrong tries so far.
     static let macPasswordWrongPauses: [TimeInterval] = [1, 1, 5, 15, 30]
 
     // Screen elements
+    /// The small lock shown next to the pointer when a real click is blocked.
+    static let clickSignSize: CGFloat = 28
+    static let clickSignOffset = CGSize(width: 18, height: -18)
+    static let clickSignFadeIn: TimeInterval = 0.08
+    static let clickSignHold: TimeInterval = 0.4
+    static let clickSignFadeOut: TimeInterval = 0.25
+    /// The lock animation: rings closing in from the screen edges to the centre, a pulse
+    /// where they meet, then (with the corner lock on) the glow flying to the corner.
+    /// The full timeline is worked out from these in LockTimeline.
+    static let lockRings = 4
+    static let lockRingGap: TimeInterval = 0.1
+    static let lockRingTravel: TimeInterval = 0.55
+    static let lockPulseOverlap: TimeInterval = 0.08
+    static let lockPulseSeconds: TimeInterval = 0.3
+    /// The glow flying between the centre and the corner lock (lock: in; unlock: out).
+    static let lockFlightSeconds: TimeInterval = 0.4
+    static let unlockFlightSeconds: TimeInterval = 0.35
+    /// The small glowing lock in the top-right corner while locked.
+    static let cornerLockSize: CGFloat = 22
+    static let cornerLockMargin: CGFloat = 10
+    static let cornerLockGlowSeconds: TimeInterval = 2.4
+    static let cornerLockFadeIn: TimeInterval = 0.15
+    /// With "Reduce motion" on, lock and unlock become a short fade.
+    static let reducedMotionSeconds: TimeInterval = 0.35
     /// Size of the invisible bottom-right spot that opens the unlock panel.
     static let cornerSpotSize: CGFloat = 60
     static let unlockPanelSeconds: TimeInterval = 45
@@ -31,6 +66,29 @@ enum Config {
     static let unlockAnimationSeconds: TimeInterval = 1.3
     static let unlockRippleRings = 4
     static let unlockRippleGap: TimeInterval = 0.13
+    /// Extra time an animation window stays after its last layer ends, then it is removed.
+    static let overlayRemovalPad: TimeInterval = 0.2
+    // Animation look (points): drop, pulse and flying glow sizes, and how far past the
+    // screen's corners the rings reach.
+    static let dropRadius: CGFloat = 14
+    static let pulseRadius: CGFloat = 16
+    static let flightDotRadius: CGFloat = 12
+    static let ringCoverPadding: CGFloat = 60
+    /// Parts of the unlock ripple's length: the drop's splash, and the faint sheen.
+    static let unlockSplashShare: Double = 0.3
+    static let unlockSheenShare: Double = 0.8
+    /// `--preview`: pause between the elements it shows.
+    static let previewStepSeconds: TimeInterval = 2.5
+    /// Auto-lock waits while Apple's Touch ID / password panel is open, but no longer than
+    /// this; then it locks anyway and closes the panel.
+    static let ownerCheckMaxSeconds: TimeInterval = 120
+    /// The Settings window: its width, and its tallest height. On a shorter screen it is
+    /// made to fit, with this much room left; the settings scroll inside it.
+    static let settingsWindowWidth: CGFloat = 480
+    static let settingsWindowMaxHeight: CGFloat = 640
+    static let settingsWindowScreenMargin: CGFloat = 80
+    /// How often the Settings window re-checks the macOS permissions.
+    static let settingsRefreshSeconds: TimeInterval = 2
 
     // Surprise: the fake search (Cmd+Space or the Spotlight menu bar icon) and its reveal
     static let defaultSurpriseText = "No Party, Sorry"

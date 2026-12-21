@@ -1,127 +1,336 @@
-# KeyLock (Mac)
+<p align="center">
+  <img src="assets/AppIcon.png" width="112" alt="Lockjaw icon">
+</p>
 
-A small menu bar app that locks the **keyboard and trackpad clicks** while the screen stays
-normal and awake, so agents and long jobs keep running and nobody can type or click on
-your Mac while you are away.
+<h1 align="center">Lockjaw</h1>
 
-- **Locks by itself** after 1 minute without real keyboard or trackpad use (set anything
-  from 5 seconds to 60 minutes in Settings), or from the menu bar: **Lock Now**.
-- **While locked:** every key and click is swallowed. Mouse movement, brightness, volume
-  and play / next / previous still work. Nothing on screen reacts when someone types or
-  clicks.
-- **Remote desktop and agents are not blocked.** Only input from the real keyboard and
-  trackpad is stopped; input sent by software (Chrome Remote Desktop, automation) passes.
-- **Unlock, three ways:**
-  1. Type your KeyLock password anywhere. Nothing shows while you type, right or wrong;
-     the moment the last key is right it unlocks with a water-drop ripple from the
-     centre of every screen out past its edges. Typo? Just
-     type the whole password again (Delete also works).
-  2. Click the **invisible spot in the bottom-right corner** of the screen (nothing is
-     drawn there). A glass panel opens: rest your finger on Touch ID. **Rest, don't
-     press**: pressing the Touch ID key is the power button and sleeps the screen.
-  3. In the same panel, type your **Mac password** and press Return. This is the
-     fallback if you forget the KeyLock password.
-- **Reset the KeyLock password** in Settings; it always asks for your Mac password or
-  Touch ID first.
-- **Surprise (fake search):** while locked, Cmd+Space or a click on the Spotlight icon in
-  the menu bar opens a look-alike search with your real app names and icons. Whatever
-  they pick, no app opens: a big glass card with confetti shows your text ("No Party,
-  Sorry" by default; change it or turn the feature off in Settings). A click on a Dock
-  icon or a Stage Manager thumbnail shows the same card. The search lists apps in
-  /Applications and its sub-folders (three levels deep), /System/Applications and
-  ~/Applications, plus two decoys that always show, installed or not: Zoho Mail and
-  Trident (`surpriseDecoyApps` in `Sources/Core/Config.swift`).
-- **Trackpad gestures** (swipes, pinch) are blocked while locked, whichever program sends
-  them; scrolling from remote desktop still passes.
+<p align="center">
+  Lock your Mac's keyboard and trackpad clicks while the screen stays awake,<br>
+  so long jobs keep running and nobody can type or click while you're away.
+</p>
 
-No network access, no accounts, nothing collected. Key presses are never saved or logged.
+<p align="center">
+  <img alt="License: GPL v3" src="https://img.shields.io/badge/license-GPL%20v3-blue">
+  <img alt="macOS 14+" src="https://img.shields.io/badge/macOS-14%2B-000000?logo=apple&logoColor=white">
+  <img alt="Apple Silicon and Intel" src="https://img.shields.io/badge/Apple%20Silicon%20%2B%20Intel-universal-555555">
+  <img alt="Version 1.0.0" src="https://img.shields.io/badge/version-1.0.0-4CC2FF">
+  <img alt="No network access" src="https://img.shields.io/badge/network-none-2EA44F">
+</p>
 
-## Build and install
+---
 
-Needs the Xcode Command Line Tools (`xcode-select --install`), nothing else.
+## Overview
+
+The macOS lock screen hides your screen and stops anything that needs it. Lockjaw is the other
+kind of lock: the screen looks normal and keeps working (builds, downloads, automation, a remote
+session), but the real keyboard and trackpad clicks do nothing until you unlock.
+
+- **Nothing reacts to typing.** Type your Lockjaw password anywhere; the moment the last key is
+  right, a water-drop ripple runs across the screen and you're back. A wrong key shows nothing.
+- **Remote desktop still works.** Only the real keyboard and trackpad are blocked. Input from
+  remote desktop tools and automation passes through.
+- **Your media keys still work.** Mouse movement, brightness, volume and play / next / previous.
+- **A little surprise.** Someone tries Cmd+Space or the Dock? They get a look-alike search and a
+  card with your own message instead of the app they wanted.
+
+No network access, no accounts, nothing collected. Key presses are never saved or logged,
+and nothing ever leaves your Mac. You don't have to take that on trust: see
+[Check it yourself](#check-it-yourself).
+
+## How it works
+
+1. **It listens to input at the system level.** With your permission (Accessibility), macOS
+   lets Lockjaw see every key press and click before apps do, and drop it.
+2. **Real hardware vs software.** macOS marks each event with the process that sent it. The
+   built-in keyboard and trackpad have none (process 0); a remote desktop tool or a script has
+   its own. While locked, Lockjaw drops only the first kind, so remote sessions and automation
+   keep working.
+3. **Some keys always pass.** Brightness, volume and media keys, and moving the pointer.
+4. **Unlocking.** Each key you press while locked is compared with your password. The password
+   is never stored: only a salted PBKDF2 hash of it, in your own login Keychain, so even Lockjaw
+   can't read it back. When the last keys match, it unlocks. A wrong key does nothing visible.
+5. **Auto-lock.** With Input Monitoring, Lockjaw notices *that* you used the real keyboard or
+   trackpad (never *what* you typed) and starts the lock after the wait you set.
+6. **The surprise.** Cmd+Space, the Spotlight icon, the Dock and Stage Manager are recognised
+   by where a blocked click or key lands, and answered with Lockjaw's own window. No other app is
+   opened or touched.
+
+Everything happens inside the app on your Mac. There is no server, no account and no update
+check.
+
+## Installation
+
+### One line (recommended)
 
 ```bash
-./build.sh             # builds build/KeyLock.app
-./build.sh --install   # builds and copies it to /Applications
-./build.sh --checks    # runs the logic checks (password matching, input rules)
+curl -fsSL https://raw.githubusercontent.com/Rsng-Phoenix/lockjaw/main/install.sh | bash
 ```
 
-## First run
+What the script does, step by step (it's [install.sh](install.sh), about 170 lines):
 
-1. Open KeyLock. macOS asks for two permissions. Turn KeyLock on in **System Settings →
-   Privacy & Security → Accessibility** and **→ Input Monitoring**.
-   - Accessibility: needed to block keys and clicks.
-   - Input Monitoring: needed to notice that you are away (only *that* you typed, never what).
-2. Settings opens: **Set password…** → Mac password or Touch ID → type the new KeyLock
-   password twice (at least 3 keys).
-3. Try it safely first (see below), then use **Lock Now** or wait for the auto-lock.
+1. Checks it's a Mac with macOS 14 or newer, and that Lockjaw isn't running.
+2. Downloads `Lockjaw-macOS.zip` from this repository's latest release on GitHub.
+3. Checks the app's signature is complete and unchanged.
+4. Copies it to `/Applications` (or `~/Applications` if `/Applications` is not writable) and
+   opens it.
 
-The app is signed so that macOS ties its permissions to the app ID, not to one exact
-build, so rebuilding keeps them. If a permission ever shows on in System Settings but
-KeyLock still says it is missing, reset it and grant it again:
-`tccutil reset Accessibility io.github.rsng-phoenix.keylock` (or `ListenEvent` for Input
-Monitoring). The Keychain may ask once to let a new build read the saved password hash;
-choose Always Allow.
+It needs no `sudo`, installs nothing else, and never force-quits a running Lockjaw (quit it
+first; it asks for its password). The first time Lockjaw opens it asks for two permissions; see
+[First launch](#first-launch).
+
+Prefer to read the script before running it?
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Rsng-Phoenix/lockjaw/main/install.sh -o install.sh
+less install.sh        # read it
+bash install.sh        # then run it
+```
+
+### Download
+
+Get `Lockjaw-macOS.zip` from **[Releases](https://github.com/Rsng-Phoenix/lockjaw/releases/latest)**,
+unzip it and move **Lockjaw** to Applications. Each release lists the zip's SHA-256; compare it
+with `shasum -a 256 Lockjaw-macOS.zip`. The app is not notarized by Apple: if macOS blocks
+the first launch, open *System Settings → Privacy & Security* and click **Open Anyway**.
+
+### From source
+
+Requirements: macOS 14 or newer and the Xcode Command Line Tools. Full Xcode is not needed.
+
+```bash
+xcode-select --install          # once, if not installed yet
+git clone https://github.com/Rsng-Phoenix/lockjaw.git
+cd lockjaw
+./install.sh --source
+```
+
+This builds a universal app (Apple Silicon + Intel) and installs it the same way.
+
+### Updating
+
+Run the one-line installer again, or `git pull && ./install.sh --source` in your clone.
+
+### Uninstalling
+
+```bash
+./install.sh --uninstall
+# or, without a clone:
+curl -fsSL https://raw.githubusercontent.com/Rsng-Phoenix/lockjaw/main/install.sh | bash -s -- --uninstall
+```
+
+This removes the app and resets its Accessibility and Input Monitoring permissions. The saved
+password hash and settings are kept until you delete them:
+
+```bash
+security delete-generic-password -s io.github.rsng-phoenix.lockjaw
+defaults delete io.github.rsng-phoenix.lockjaw
+# only if you used the development build (KeyLock):
+security delete-generic-password -s io.github.rsng-phoenix.keylock
+defaults delete io.github.rsng-phoenix.keylock
+```
+
+### First launch
+
+1. macOS asks for two permissions. Turn **Lockjaw** on in *System Settings → Privacy & Security*:
+   - **Accessibility** (called *Device Control and Data Access* on macOS 27): blocks keys and clicks.
+   - **Input Monitoring**: notices that you are away (only *that* you typed, never what).
+2. Settings opens: **Set password…** asks for your Mac password or Touch ID, then you type the
+   new Lockjaw password twice (at least 3 keys).
+3. Try it safely first (see [Try it safely](#try-it-safely)), then right-click the menu bar icon
+   to lock.
+
+Coming from the development build (**KeyLock**)? Your settings and password carry over. macOS may
+ask once to let Lockjaw read the old password from your Keychain: choose **Always Allow** (or set
+a new password). The installer removes the old app.
+
+## Usage
+
+### Locking
+
+- **Right-click** the menu bar icon (or Control-click) to lock at once, or choose **Lock Now**
+  from its menu.
+- Or let it lock by itself after the time you set without real keyboard or trackpad use.
+- Rings close in from the screen edges, and the glow at the centre flies up into a small
+  glowing lock in the top-right corner, which stays there while locked. It ignores clicks and
+  keys; it is only there so you can see at a glance that the Mac is locked.
+
+### While locked
+
+| Works | Blocked |
+|---|---|
+| Moving the pointer | Every key, including Esc, Cmd+Tab and F3–F6 |
+| Brightness, volume, mute, play / next / previous | Clicks, right-clicks, dragging, scrolling |
+| Remote desktop and automation input | Trackpad swipes and pinches |
+
+A small lock appears next to the pointer when a click is blocked, so whoever clicks can tell.
+The corner lock glows softly the whole time, and the menu bar icon shows a filled key.
+
+### Unlocking
+
+1. **Type your Lockjaw password**, anywhere. Nothing shows while you type, right or wrong. Typo?
+   Type the whole password again (Delete also works). The corner lock flies to the centre and
+   lands as a water drop, and the ripple spreads across the screen.
+2. **Click the invisible spot in the bottom-right corner** of the screen. A glass panel opens:
+   rest your finger on Touch ID. *Rest, don't press*: the Touch ID key is also the power button.
+3. In the same panel, **type your Mac password** and press Return. This is the fallback if you
+   forget the Lockjaw password.
+
+### Surprise
+
+While locked, **Cmd+Space** or a click on the **Spotlight icon** opens a look-alike search with
+your real app names and icons, plus two decoys (Zoho Mail and Trident). Whatever is picked, no app
+opens: a card with your text (default "No Party, Sorry") pops up with a burst of confetti. A click
+on a **Dock icon** or a **Stage Manager** thumbnail shows the same card.
+
+### Quitting
+
+**Quit Lockjaw…** in the menu asks for the Lockjaw password, or Touch ID or the Mac password.
+Requests from scripts or other apps get the same password window. Logging out, restarting and
+shutting down are always allowed.
+
+## Settings
+
+| Setting | Default | What it does |
+|---|---|---|
+| Lock by itself when I'm away | On | Auto-lock after the wait below |
+| Lock after | 1 minute | 5 seconds to 60 minutes, in seconds or minutes |
+| Mouse movement counts as use | On | Off: only keys, clicks, scrolling and dragging keep it unlocked |
+| Show a small lock when someone clicks | On | The sign next to the pointer on a blocked click |
+| Show a glowing lock in the top-right corner | On | The corner lock while locked; off also skips the flight to and from it |
+| Fake search while locked | On | The surprise search and card |
+| Text they see | No Party, Sorry | The card's text; add an emoji yourself if you like |
+| Lockjaw password | — | Set or reset (asks for the Mac password or Touch ID first) |
 
 ## Try it safely
 
 ```bash
-open /Applications/KeyLock.app --args --preview                  # shows fake search, reveal, panel, unlock; blocks nothing
-open /Applications/KeyLock.app --args --safety-unlock-after 120  # unlocks by itself after 2 min
+open /Applications/Lockjaw.app --args --preview                  # shows every screen, blocks nothing
+open /Applications/Lockjaw.app --args --safety-unlock-after 120  # unlocks by itself after 2 minutes
 ```
 
-Quit KeyLock first (menu bar → Quit) so the new launch options take effect.
+Quit Lockjaw first so the options take effect. If anything goes wrong while locked, any of these
+brings the keyboard back: the password, the corner panel (Touch ID or Mac password), a remote
+session, `killall Lockjaw` over SSH, or a crash (macOS drops the block when the app stops).
 
-If anything ever goes wrong while locked, any of these brings the keyboard back:
+## Limits — read before relying on it
 
-- Type your KeyLock password, or use Touch ID or your Mac password in the corner-spot panel.
-- From another computer: Chrome Remote Desktop, or SSH and run `killall KeyLock`.
-- If KeyLock crashes or freezes, macOS drops its block and the keyboard works again.
+Lockjaw is a convenience lock, not a security product. There is **no warranty** (see
+[LICENSE](LICENSE)).
 
-## What no app can block (macOS limits)
+- **The power button** can't be blocked by any app: a short press sleeps the screen, a long press
+  forces a shutdown. Your Mac login password still protects you after a restart.
+- **Closing the lid** sleeps the Mac unless something keeps it awake with the lid closed.
+- **Secure typing in another app** (a focused password box, or Terminal's *Secure Keyboard Entry*)
+  hides key presses from every app, Lockjaw included, so keys can get through. The menu bar icon
+  shows a warning mark while locked when this happens.
+- **Hot corners still fire**, because moving the pointer is allowed. Clear the corners you don't
+  want others to trigger (*System Settings → Desktop & Dock → Hot Corners*).
+- **Anyone at an unlocked Mac** can still force-quit it (Activity Monitor, `kill`). The password
+  only guards the normal Quit. While locked, quit requests from scripts are refused.
+- **Free signing.** The app is signed without a paid Apple developer certificate, and macOS
+  remembers its permissions by app ID. Another app signed the same way with the same ID could
+  inherit them, so only install Lockjaw from this repository's releases or your own build.
+- **Some keys** (dictation, Do Not Disturb) may be handled below app level on some Macs.
+- **A short password** is easier to guess: with nothing on screen a guesser types blind, but 3
+  letters or digits is about 46,000 combinations. Use more keys if it matters.
 
-- **Power button:** a short press sleeps the screen; a long press forces a shutdown.
-- **Closing the lid** sleeps the Mac, unless Amphetamine is set to stay awake with the lid closed.
-- **Secure typing in another app:** when another app has a password box focused, or
-  Terminal's *Secure Keyboard Entry* is on, macOS hides key presses from every app,
-  KeyLock included, so keys can get through. The menu bar icon shows a warning
-  triangle while locked when this is happening.
-- **Touch ID** only works while macOS's own Touch ID panel is on screen, which is why the
-  corner spot opens it.
-- **Hot corners still fire:** moving the pointer is allowed, so a hot corner (System
-  Settings → Desktop & Dock → Hot Corners, or apps like HotCorners) still runs its action
-  while locked. Clear the corners you don't want strangers to trigger.
-- Some newer keys (dictation, Do Not Disturb) may be handled below app level on some Macs.
+## Privacy
 
-## How it works
+**What Lockjaw never does**
 
-| Part | File |
-| --- | --- |
-| Catches and drops real input while locked | `Sources/App/InputBlocker.swift` |
-| What gets through (media keys, remote input, KeyLock's own panels) | `Sources/Core/InputRules.swift` |
-| Corner spot, fake search ranking, surprise text | `Sources/Core/Surprise.swift` |
-| App list and Spotlight icon lookup for the fake search | `Sources/App/SurpriseSources.swift` |
-| Silent password check on every key | `Sources/Core/PasswordMatcher.swift`, `PasswordHasher.swift` |
-| Auto-lock after time away | `Sources/App/IdleWatcher.swift` |
-| Touch ID, Mac password, owner check | `Sources/App/OwnerCheck.swift` |
-| Unlock panel, fake search, reveal, unlock animation | `Sources/App/UI/` |
-| All timings and limits | `Sources/Core/Config.swift` |
+- It never connects to the internet. The app contains no networking code at all: no
+  analytics, no crash reports, no update checks, no accounts.
+- It never saves or sends what you type. While locked it keeps only your last few key presses,
+  in memory, to compare with the password; they are never written to disk or to logs.
+- It never reads your screen, files, messages or other apps' windows.
+- It never stores your password. Only a salted PBKDF2 hash, in your own login Keychain.
 
-The KeyLock password is stored only as a salted PBKDF2 hash in your login Keychain, built
-from the physical keys and Shift, so Caps Lock and the keyboard layout do not change it.
+**What it does keep, all on your Mac**
 
-## Remove
+- The settings you choose (`defaults read io.github.rsng-phoenix.lockjaw`).
+- The password hash (Keychain Access → login → `io.github.rsng-phoenix.lockjaw`).
+- Short system log lines such as `lock.started` and `lock.ended method=touch-id`, never keys or passwords.
 
-1. Menu bar → Quit KeyLock, then delete `/Applications/KeyLock.app`.
-2. Remove it from Accessibility and Input Monitoring in System Settings.
-3. Delete the saved password hash and settings:
-   ```bash
-   security delete-generic-password -s io.github.rsng-phoenix.keylock
-   defaults delete io.github.rsng-phoenix.keylock
-   ```
-4. Delete this folder.
+**Why the two permissions**
 
-## Versions
+- *Accessibility* is what lets any app block keys and clicks; Lockjaw can't lock without it.
+- *Input Monitoring* lets it notice that you're away. Without it, auto-lock falls back to the
+  system idle timer.
 
-Built and checked on macOS 27.0.1 (Apple Silicon) with Swift 6.4.2 (Command Line Tools).
-Runs on macOS 14 or later.
+### Check it yourself
+
+You don't need to trust the author. Any of these shows what the app can and can't do:
+
+```bash
+# 1. The app links no networking framework (no output = none):
+otool -L /Applications/Lockjaw.app/Contents/MacOS/Lockjaw | grep -i network
+
+# 2. The source has no network code (no output = none):
+git clone https://github.com/Rsng-Phoenix/lockjaw.git && cd lockjaw
+grep -rnE "URLSession|URLRequest|import Network|CFNetwork|socket\(" Sources
+
+# 3. Watch it live: Lockjaw never shows up here.
+nettop -p Lockjaw
+
+# 4. See everything it logs:
+log stream --predicate 'subsystem == "io.github.rsng-phoenix.lockjaw"'
+```
+
+Or skip the release and [build it from source](#from-source): the whole app is in `Sources/`.
+
+## Troubleshooting
+
+| Symptom | Fix |
+|---|---|
+| "Needs Accessibility permission" although it is switched on | Run `tccutil reset Accessibility io.github.rsng-phoenix.lockjaw`, open Lockjaw and switch it on again. Same with `ListenEvent` for Input Monitoring. |
+| macOS says the app can't be opened | *System Settings → Privacy & Security → Open Anyway*, or install with the one-line installer. |
+| Keys get through while locked | Another app has secure typing on (warning mark on the menu bar icon). Close its password box or turn off Terminal's *Secure Keyboard Entry*. |
+| It never locks by itself | Something keeps touching the mouse: turn off **Mouse movement counts as use**. |
+| "KeyLock is still running" | Quit the old KeyLock from its menu bar icon, then open Lockjaw again. |
+| Touch ID panel doesn't appear | Use the Mac password in the same panel, or your Lockjaw password. |
+
+## Building from source
+
+| Command | Output |
+|---|---|
+| `./build.sh` | `build/Lockjaw.app` (universal) and `release/Lockjaw-macOS.zip` |
+| `./build.sh --checks` | Runs the logic checks (password matching, input rules, settings migration, animation timing) |
+| `./build.sh --icon` | Redraws the icon masters in `assets/` from `tools/MakeIcon.swift`, then builds |
+| `./install.sh --source` | Builds and installs |
+
+The source avoids SwiftUI macros so it builds with the Command Line Tools alone. The app is
+ad-hoc signed with a requirement tied to its app ID, so macOS keeps its permissions after a rebuild.
+
+## Project structure
+
+```
+Sources/Core/       Logic without UI, covered by the checks: password hashing and matching,
+                    input rules, idle rules, settings migration, all timings (Config.swift)
+Sources/App/        Input blocker, idle watcher, lock controller, Touch ID / Mac password,
+                    storage, settings migration from KeyLock
+Sources/App/UI/     Animations, corner lock, click sign, unlock panel, fake search,
+                    surprise card, menu bar icon, Settings and Quit windows, BlackWolf signature
+tools/              Icon drawing (MakeIcon.swift) and the logic checks
+assets/             App icon masters (dark app icon, light in-app version)
+build.sh            Universal build, zip
+install.sh          One-line / source install, uninstall
+LICENSE             GNU GPL v3
+NOTICE              Copyright, credit terms and BlackWolf trademark terms
+```
+
+## License
+
+GNU GPL v3, see [LICENSE](LICENSE) and [NOTICE](NOTICE). You're free to use, study, change and
+share Lockjaw, as long as you **credit the author**, keep changes open source under the same
+license and state what you changed. For example: *"Based on Lockjaw by Priyanshu Pradhan (BlackWolf)"*.
+
+The **BlackWolf** name and wolf logo are trademarks and are not covered by the GPL. Modified
+versions must keep the credit, but must not present themselves as an official BlackWolf release.
+
+**Author:** Priyanshu Pradhan (BlackWolf)
+
+---
+
+<p align="center">
+  <sub>Copyright © 2026 Priyanshu Pradhan · BlackWolf™</sub>
+</p>

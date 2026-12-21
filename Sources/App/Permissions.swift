@@ -2,7 +2,7 @@ import AppKit
 import ApplicationServices
 import Carbon
 
-/// The two macOS permissions KeyLock needs:
+/// The two macOS permissions Lockjaw needs:
 /// Accessibility (to block keys and clicks) and Input Monitoring (to notice you are away).
 enum Permissions {
     static var accessibility: Bool { AXIsProcessTrusted() }
@@ -29,7 +29,7 @@ enum Permissions {
     }
 
     /// When another app turns on "secure typing" (a focused password box, or Terminal's
-    /// Secure Keyboard Entry), macOS hides key presses from every app, KeyLock included.
+    /// Secure Keyboard Entry), macOS hides key presses from every app, Lockjaw included.
     static var secureTypingIsOn: Bool { IsSecureEventInputEnabled() }
 
     private static func open(_ address: String) {

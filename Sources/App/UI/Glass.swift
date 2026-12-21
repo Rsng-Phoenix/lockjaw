@@ -1,9 +1,12 @@
 import AppKit
 
-/// Shared building blocks for KeyLock's floating glass windows.
+/// Shared building blocks for Lockjaw's floating glass windows.
 enum Glass {
+    /// The light water blue of the lock and unlock animations and the corner lock.
+    static let water = NSColor(calibratedRed: 0.78, green: 0.92, blue: 1.0, alpha: 1)
+
     /// A borderless floating window above everything, on every Space, that never
-    /// activates KeyLock (so the app you were in keeps focus).
+    /// activates Lockjaw (so the app you were in keeps focus).
     static func panel(size: NSSize) -> NSPanel {
         let panel = NSPanel(contentRect: NSRect(origin: .zero, size: size),
                             styleMask: [.borderless, .nonactivatingPanel],
@@ -81,7 +84,7 @@ enum Glass {
     }
 }
 
-/// A view that runs an action when clicked, even though KeyLock is not the active app.
+/// A view that runs an action when clicked, even though Lockjaw is not the active app.
 final class ClickView: NSView {
     var onClick: (() -> Void)?
 

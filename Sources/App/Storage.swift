@@ -2,39 +2,52 @@ import Foundation
 import os
 import Security
 
-let log = Logger(subsystem: Config.bundleID, category: "keylock")
+let log = Logger(subsystem: Config.bundleID, category: "app")
 
 /// The password hash lives in the login Keychain, never in a plain file.
 enum PasswordStore {
-    private static var baseQuery: [String: Any] {
+    enum LoadResult {
+        case found(PasswordRecord)
+        case missing
+        /// macOS asked the owner and they said no (or the item could not be read).
+        case refused(OSStatus)
+    }
+
+    private static func baseQuery(service: String) -> [String: Any] {
         [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: Config.keychainService,
+            kSecAttrService as String: service,
             kSecAttrAccount as String: Config.keychainAccount,
         ]
     }
 
     static func load() -> PasswordRecord? {
-        var query = baseQuery
+        if case .found(let record) = read(service: Config.keychainService) { return record }
+        return nil
+    }
+
+    static func read(service: String) -> LoadResult {
+        var query = baseQuery(service: service)
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         var result: AnyObject?
         let status = SecItemCopyMatching(query as CFDictionary, &result)
-        guard status == errSecSuccess, let data = result as? Data else {
-            if status != errSecItemNotFound {
-                log.error("keychain.load.failed status=\(status, privacy: .public)")
-            }
-            return nil
+        if status == errSecItemNotFound { return .missing }
+        guard status == errSecSuccess, let data = result as? Data,
+              let record = try? JSONDecoder().decode(PasswordRecord.self, from: data) else {
+            log.error("keychain.load.failed service=\(service, privacy: .public) status=\(status, privacy: .public)")
+            return .refused(status)
         }
-        return try? JSONDecoder().decode(PasswordRecord.self, from: data)
+        return .found(record)
     }
 
     static func save(_ record: PasswordRecord) throws {
         let data = try JSONEncoder().encode(record)
-        SecItemDelete(baseQuery as CFDictionary)
-        var item = baseQuery
+        let query = baseQuery(service: Config.keychainService)
+        SecItemDelete(query as CFDictionary)
+        var item = query
         item[kSecValueData as String] = data
-        item[kSecAttrLabel as String] = "KeyLock password (hash only)"
+        item[kSecAttrLabel as String] = "\(Config.appName) password (hash only)"
         let status = SecItemAdd(item as CFDictionary, nil)
         guard status == errSecSuccess else {
             log.error("keychain.save.failed status=\(status, privacy: .public)")
@@ -47,14 +60,7 @@ enum PasswordStore {
 final class AppSettings: ObservableObject {
     static let shared = AppSettings()
 
-    private enum Key {
-        static let autoLock = "autoLock"
-        static let idleSeconds = "idleSeconds"
-        /// Older builds stored minutes; read once to carry the choice over.
-        static let legacyIdleMinutes = "idleMinutes"
-        static let surpriseEnabled = "surpriseEnabled"
-        static let surpriseText = "surpriseText"
-    }
+    private typealias Key = SettingsKeys
 
     @Published var autoLock: Bool {
         didSet { UserDefaults.standard.set(autoLock, forKey: Key.autoLock) }
@@ -69,6 +75,22 @@ final class AppSettings: ObservableObject {
         }
     }
 
+    /// When off, moving the mouse does not keep the Mac unlocked; only keys, clicks,
+    /// scrolling and dragging do.
+    @Published var mouseMovementCounts: Bool {
+        didSet { UserDefaults.standard.set(mouseMovementCounts, forKey: Key.mouseMovementCounts) }
+    }
+
+    /// The small lock next to the pointer when a real click is blocked while locked.
+    @Published var showClickSign: Bool {
+        didSet { UserDefaults.standard.set(showClickSign, forKey: Key.showClickSign) }
+    }
+
+    /// The small glowing lock in the top-right corner while locked.
+    @Published var showCornerLock: Bool {
+        didSet { UserDefaults.standard.set(showCornerLock, forKey: Key.showCornerLock) }
+    }
+
     @Published var surpriseEnabled: Bool {
         didSet { UserDefaults.standard.set(surpriseEnabled, forKey: Key.surpriseEnabled) }
     }
@@ -81,6 +103,9 @@ final class AppSettings: ObservableObject {
     private init() {
         let defaults = UserDefaults.standard
         defaults.register(defaults: [Key.autoLock: true,
+                                     Key.mouseMovementCounts: true,
+                                     Key.showClickSign: true,
+                                     Key.showCornerLock: true,
                                      Key.surpriseEnabled: true,
                                      Key.surpriseText: Config.defaultSurpriseText])
         autoLock = defaults.bool(forKey: Key.autoLock)
@@ -91,6 +116,9 @@ final class AppSettings: ObservableObject {
         } else {
             idleSeconds = Config.defaultIdleSeconds
         }
+        mouseMovementCounts = defaults.bool(forKey: Key.mouseMovementCounts)
+        showClickSign = defaults.bool(forKey: Key.showClickSign)
+        showCornerLock = defaults.bool(forKey: Key.showCornerLock)
         surpriseEnabled = defaults.bool(forKey: Key.surpriseEnabled)
         surpriseText = defaults.string(forKey: Key.surpriseText) ?? Config.defaultSurpriseText
     }

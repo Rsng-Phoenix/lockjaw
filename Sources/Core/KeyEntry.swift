@@ -1,6 +1,6 @@
 import Foundation
 
-/// One key press of the KeyLock password: the physical key plus Shift.
+/// One key press of the Lockjaw password: the physical key plus Shift.
 /// Caps Lock and the keyboard layout (English, Hindi…) are left out on purpose,
 /// so the same fingers always type the same password.
 struct KeyToken: Hashable, Codable {

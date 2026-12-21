@@ -9,17 +9,13 @@ final class IdleWatcher {
     var idleLimit: () -> TimeInterval? = { nil }
     /// Called when the limit is reached; return value is ignored.
     var onIdle: () -> Void = {}
+    /// The owner's "mouse movement counts as use" setting, read on every event.
+    var mouseMovementCounts: () -> Bool = { true }
 
     private var tap: CFMachPort?
     private var source: CFRunLoopSource?
     private var timer: Timer?
     private var lastRealInput = ProcessInfo.processInfo.systemUptime
-
-    private static let watchedTypes: [UInt32] = [
-        RawEventType.keyDown, RawEventType.flagsChanged, RawEventType.mouseMoved,
-        RawEventType.leftMouseDown, RawEventType.rightMouseDown, RawEventType.otherMouseDown,
-        RawEventType.leftMouseDragged, RawEventType.scrollWheel,
-    ]
 
     func start() {
         createTapIfAllowed()
@@ -45,14 +41,17 @@ final class IdleWatcher {
         if tap != nil {
             return ProcessInfo.processInfo.systemUptime - lastRealInput
         }
-        // Without Input Monitoring, fall back to the system idle time (agents' input counts).
-        guard let anyInput = CGEventType(rawValue: UInt32.max) else { return 0 }
-        return CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: anyInput)
+        // Without Input Monitoring, fall back to the system idle time per input kind
+        // (here agents' input counts too, as macOS can't tell it apart).
+        let types = IdleRules.countedTypes(mouseMovementCounts: mouseMovementCounts())
+        return types.compactMap(CGEventType.init(rawValue:))
+            .map { CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: $0) }
+            .min() ?? 0
     }
 
     private func createTapIfAllowed() {
         guard tap == nil, Permissions.inputMonitoring else { return }
-        let mask = Self.watchedTypes.reduce(CGEventMask(0)) {
+        let mask = IdleRules.listenedTypes.reduce(CGEventMask(0)) {
             $0 | (CGEventMask(1) << CGEventMask($1))
         }
         let callback: CGEventTapCallBack = { _, type, event, refcon in
@@ -83,7 +82,8 @@ final class IdleWatcher {
             if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
             return
         }
-        if InputRules.isHardware(sourcePID: event.getIntegerValueField(.eventSourceUnixProcessID)) {
+        if IdleRules.counts(raw, mouseMovementCounts: mouseMovementCounts()),
+           InputRules.isHardware(sourcePID: event.getIntegerValueField(.eventSourceUnixProcessID)) {
             lastRealInput = ProcessInfo.processInfo.systemUptime
         }
     }

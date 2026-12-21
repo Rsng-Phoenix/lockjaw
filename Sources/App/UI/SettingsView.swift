@@ -28,8 +28,8 @@ final class SettingsModel: ObservableObject {
     }
 
     func beginPasswordChange() {
-        let reason = passwordIsSet ? "reset your KeyLock password" : "set your KeyLock password"
-        OwnerCheck.confirm(reason: reason) { [weak self] ok in
+        let reason = (passwordIsSet ? "reset your " : "set your ") + "\(Config.appName) password"
+        OwnerCheck.confirm(reason: reason, for: .settings) { [weak self] ok in
             guard let self else { return }
             if ok {
                 self.newPassword = []
@@ -82,10 +82,18 @@ final class SettingsModel: ObservableObject {
 struct SettingsView: View {
     @ObservedObject var settings: AppSettings
     @ObservedObject var model: SettingsModel
-    private let refresh = Timer.publish(every: 2, on: .main, in: .common).autoconnect()
+    private var windowHeight: CGFloat {
+        let screen = NSScreen.main?.visibleFrame.height ?? Config.settingsWindowMaxHeight
+        return min(Config.settingsWindowMaxHeight, screen - Config.settingsWindowScreenMargin)
+    }
+
+    private let refresh = Timer.publish(every: Config.settingsRefreshSeconds, on: .main, in: .common).autoconnect()
 
     var body: some View {
         Form {
+            Section {
+                AppHeader(subtitle: "Locks the keyboard and trackpad clicks while your Mac keeps working.")
+            }
             Section("Lock") {
                 Toggle("Lock by itself when I'm away", isOn: $settings.autoLock)
                 HStack {
@@ -103,14 +111,20 @@ struct SettingsView: View {
                     .frame(width: 110)
                 }
                 .disabled(!settings.autoLock)
-                Text("without real keyboard or trackpad use (5 seconds to 60 minutes). Agents and remote desktop do not count as use.")
+                Text("without real keyboard or trackpad use (\(IdleTime.describe(Config.idleSecondsRange.lowerBound)) to \(IdleTime.describe(Config.idleSecondsRange.upperBound))). Agents and remote desktop do not count as use.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
+                Toggle("Mouse movement counts as use", isOn: $settings.mouseMovementCounts)
+                    .disabled(!settings.autoLock)
+                Toggle("Show a small lock when someone clicks while locked",
+                       isOn: $settings.showClickSign)
+                Toggle("Show a glowing lock in the top-right corner while locked",
+                       isOn: $settings.showCornerLock)
                 Button("Lock now") { model.onLockNow() }
                     .disabled(!model.passwordIsSet || !model.accessibilityOK)
             }
 
-            Section("KeyLock password") {
+            Section("\(Config.appName) password") {
                 if model.isEditingPassword {
                     KeyCaptureField(tokens: $model.newPassword,
                                     placeholder: "New password (at least \(Config.minimumPasswordLength) keys)")
@@ -158,13 +172,17 @@ struct SettingsView: View {
             }
 
             Section("Good to know") {
-                Text("While locked: mouse movement, brightness, volume and play/next/previous still work. Remote desktop and agents are not blocked. The power button, closing the lid and Touch ID cannot be blocked by any app.")
+                Text("While locked: mouse movement, brightness, volume and play/next/previous still work. Remote desktop and agents are not blocked. The power button, closing the lid and Touch ID cannot be blocked by any app. Right-click the menu bar icon to lock at once.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)
-        .frame(width: 480)
+        .safeAreaInset(edge: .bottom) {
+            Signature().padding(.bottom, 12)
+        }
+        // A fixed height makes the form scroll; without it the window grows past the screen.
+        .frame(width: Config.settingsWindowWidth, height: windowHeight)
         .fixedSize(horizontal: false, vertical: true)
         .onReceive(refresh) { _ in model.refreshPermissions() }
         .onChange(of: model.idleUnit) { _, newUnit in

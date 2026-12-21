@@ -4,7 +4,7 @@ import AppKit
 /// its edges like a party popper, then it is all gone in under two seconds. Shown
 /// instead of the app the stranger picked. Never takes clicks.
 final class SurpriseReveal {
-    private static let cardSize = NSSize(width: 560, height: 200)
+    private static let cardSize = NSSize(width: 560, height: 140)
     private static let confettiColors: [NSColor] = [
         .systemPink, .systemYellow, .systemGreen, .systemBlue, .systemOrange, .systemPurple,
     ]
@@ -31,12 +31,11 @@ final class SurpriseReveal {
                             y: (frame.height - Self.cardSize.height) / 2,
                             width: Self.cardSize.width, height: Self.cardSize.height)
         root.addSubview(card)
-        let emoji = Glass.label("🎉", size: 46, weight: .regular)
-        emoji.frame = NSRect(x: 0, y: Self.cardSize.height - 84, width: Self.cardSize.width, height: 56)
         let label = Glass.label(text, size: 40, weight: .heavy)
         label.lineBreakMode = .byTruncatingTail
-        label.frame = NSRect(x: 24, y: 42, width: Self.cardSize.width - 48, height: 52)
-        card.addSubview(emoji)
+        // Only the owner's text: they add an emoji to it themselves if they want one.
+        label.frame = NSRect(x: 24, y: (Self.cardSize.height - 52) / 2,
+                             width: Self.cardSize.width - 48, height: 52)
         card.addSubview(label)
 
         // Pop the card from its centre.

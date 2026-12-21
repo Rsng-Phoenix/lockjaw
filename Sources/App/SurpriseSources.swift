@@ -62,7 +62,7 @@ final class AppCatalog {
 
 /// What a blocked click landed on, for the surprise: the Spotlight icon in the menu bar,
 /// a Dock icon or a Stage Manager thumbnail. Asks macOS's accessibility service what is
-/// under the point (KeyLock already has that permission); reads only which app owns the
+/// under the point (Lockjaw already has that permission); reads only which app owns the
 /// item and its label, never screen content.
 enum ClickTarget: String {
     case spotlightIcon = "spotlight-icon"

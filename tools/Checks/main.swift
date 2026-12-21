@@ -1,4 +1,4 @@
-// Logic checks for KeyLock's core (no keyboard, no screen needed).
+// Logic checks for Lockjaw's core (no keyboard, no screen needed).
 // Run: ./build.sh --checks
 import CoreGraphics
 import Foundation
@@ -184,6 +184,108 @@ check("both decoys added when neither installed",
       == ["Zoho Mail", "Trident"])
 check("decoy match ignores case",
       AppSearch.missingDecoys(installed: ["trident"], decoys: ["Trident"]).isEmpty)
+
+// --- Mouse movement setting (R3)
+check("mouse movement counts when on",
+      IdleRules.counts(RawEventType.mouseMoved, mouseMovementCounts: true))
+check("mouse movement ignored when off",
+      !IdleRules.counts(RawEventType.mouseMoved, mouseMovementCounts: false))
+check("keys still count with mouse off",
+      IdleRules.counts(RawEventType.keyDown, mouseMovementCounts: false))
+check("clicks and scrolling still count with mouse off",
+      IdleRules.counts(RawEventType.leftMouseDown, mouseMovementCounts: false)
+      && IdleRules.counts(RawEventType.scrollWheel, mouseMovementCounts: false))
+check("unrelated events never count", !IdleRules.counts(RawEventType.keyUp, mouseMovementCounts: true))
+check("fallback leaves movement out when off",
+      !IdleRules.countedTypes(mouseMovementCounts: false).contains(RawEventType.mouseMoved))
+check("fallback keeps movement when on",
+      IdleRules.countedTypes(mouseMovementCounts: true).contains(RawEventType.mouseMoved))
+
+// --- Carrying settings over from the old "KeyLock" app (R2)
+let oldSaved: [String: Any] = ["autoLock": false, "idleSeconds": 45, "surpriseText": "Nope",
+                               "unrelated": 1]
+let copied = SettingsMigration.valuesToCopy(old: oldSaved, new: [:])
+check("old saved settings are copied",
+      copied["autoLock"] as? Bool == false && copied["idleSeconds"] as? Int == 45
+      && copied["surpriseText"] as? String == "Nope")
+check("keys outside the settings list are not copied", copied["unrelated"] == nil)
+check("old minutes-only setting is carried over",
+      SettingsMigration.valuesToCopy(old: ["idleMinutes": 3], new: [:])["idleMinutes"] as? Int == 3)
+check("nothing saved before means nothing copied",
+      SettingsMigration.valuesToCopy(old: [:], new: [:]).isEmpty)
+check("a value the new app already saved is never overwritten",
+      SettingsMigration.valuesToCopy(old: ["autoLock": false], new: ["autoLock": true]).isEmpty)
+check("running it again copies nothing",
+      SettingsMigration.valuesToCopy(old: oldSaved, new: copied).isEmpty)
+
+// --- Animation timelines (R13, R16): later parts never start before earlier ones end
+for flies in [true, false] {
+    let lock = LockTimeline(flies: flies)
+    check("lock rings end after the last one starts (flies \(flies))",
+          lock.ringsEnd > (lock.ringStarts.last ?? 0))
+    check("lock pulse ends after the rings meet (flies \(flies))", lock.pulseEnd >= lock.ringsEnd)
+    check("lock animation ends after every part (flies \(flies))",
+          lock.end >= lock.ringsEnd && lock.end >= lock.pulseEnd && lock.end >= lock.landed)
+    let unlock = UnlockTimeline(flies: flies)
+    check("every unlock ring starts before the ripple ends (flies \(flies))",
+          unlock.ringStarts.allSatisfy { $0 < unlock.end })
+    check("every unlock ring has time to spread (flies \(flies))",
+          unlock.ringStarts.indices.allSatisfy { unlock.duration(ofRingAt: $0) > 0.2 })
+}
+let flying = LockTimeline(flies: true)
+check("glow leaves only once the rings have met", (flying.flightStart ?? 0) >= flying.ringsEnd)
+check("corner lock appears when the glow lands",
+      abs(flying.landed - ((flying.flightStart ?? 0) + Config.lockFlightSeconds)) < 0.0001)
+check("without the corner lock nothing flies", LockTimeline(flies: false).flightStart == nil)
+let unlockFly = UnlockTimeline(flies: true)
+check("ripple starts when the glow reaches the centre", unlockFly.rippleStart == Config.unlockFlightSeconds)
+check("no flight means the ripple starts at once", UnlockTimeline(flies: false).rippleStart == 0)
+
+// --- Old password hash: what happens on start (R2)
+check("no password yet → old one is read",
+      PasswordMigration.shouldReadOld(declined: false, newItemExists: false))
+check("already has a password → old one not even read",
+      !PasswordMigration.shouldReadOld(declined: false, newItemExists: true))
+check("owner said no before → not asked again",
+      !PasswordMigration.shouldReadOld(declined: true, newItemExists: false))
+check("old hash found → copied", PasswordMigration.step(old: .found) == .copy)
+check("no old hash → nothing", PasswordMigration.step(old: .missing) == .nothing)
+check("owner presses Deny → remembered", PasswordMigration.step(old: .refused(-25293)) == .markDeclined)
+check("keychain locked → tried again next start",
+      PasswordMigration.step(old: .refused(-25308)) == .retryLater)
+// --- Only a real "no" stops the retries
+check("Deny stops asking", KeychainRefusal.isOwnerRefusal(-25293))
+check("Cancel stops asking", KeychainRefusal.isOwnerRefusal(-128))
+check("a locked keychain is retried later", !KeychainRefusal.isOwnerRefusal(-25308))
+check("a damaged item is retried later", !KeychainRefusal.isOwnerRefusal(-26275))
+
+// --- Dragging with any button counts as use, even with mouse movement off (R3)
+check("right-drag counts with mouse off",
+      IdleRules.counts(RawEventType.rightMouseDragged, mouseMovementCounts: false))
+check("other-button drag counts with mouse off",
+      IdleRules.counts(RawEventType.otherMouseDragged, mouseMovementCounts: false))
+
+// --- The app ID is written once in Info.plist and once in Config; they must match
+let plist = NSDictionary(contentsOfFile: "Resources/Info.plist")
+check("Info.plist app ID matches Config", plist?["CFBundleIdentifier"] as? String == Config.bundleID)
+check("Info.plist name matches Config", plist?["CFBundleName"] as? String == Config.appName)
+
+check("Info.plist executable matches Config", plist?["CFBundleExecutable"] as? String == Config.appName)
+// install.sh has its own copy (a piped install has no Info.plist to read)
+let installer = (try? String(contentsOfFile: "install.sh", encoding: .utf8)) ?? ""
+func installerValue(_ name: String) -> String? {
+    installer.split(separator: "\n").first { $0.hasPrefix("\(name)=\"") }
+        .map { String($0.dropFirst(name.count + 2).prefix { $0 != "\"" }) }
+}
+check("install.sh app name matches", installerValue("APP_NAME") == Config.appName)
+check("install.sh app ID matches", installerValue("BUNDLE_ID") == Config.bundleID)
+check("install.sh old name matches", installerValue("LEGACY_APP_NAME") == Config.legacyAppName)
+check("install.sh old ID matches", installerValue("LEGACY_BUNDLE_ID") == Config.legacyBundleID)
+let builder = (try? String(contentsOfFile: "build.sh", encoding: .utf8)) ?? ""
+check("build.sh copies the in-app marks the app looks for",
+      builder.contains("\(Config.markResourceDark).png") && builder.contains("\(Config.markResourceLight).png"))
+check("install.sh downloads the zip build.sh makes",
+      installerValue("ZIP_NAME") == "\(Config.appName)-macOS.zip")
 
 print("\(passed) passed, \(failures) failed")
 exit(failures == 0 ? 0 : 1)

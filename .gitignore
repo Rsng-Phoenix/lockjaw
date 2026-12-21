@@ -1,4 +1,5 @@
-# Build output (./build.sh recreates it)
+# Build output (./build.sh recreates both)
 build/
+release/
 
 .DS_Store

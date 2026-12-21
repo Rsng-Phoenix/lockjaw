@@ -3,19 +3,19 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleName</key>
-    <string>KeyLock</string>
+    <string>Lockjaw</string>
     <key>CFBundleDisplayName</key>
-    <string>KeyLock</string>
+    <string>Lockjaw</string>
     <key>CFBundleIdentifier</key>
-    <string>io.github.rsng-phoenix.keylock</string>
+    <string>io.github.rsng-phoenix.lockjaw</string>
     <key>CFBundleExecutable</key>
-    <string>KeyLock</string>
+    <string>Lockjaw</string>
     <key>CFBundleIconFile</key>
     <string>AppIcon</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.0</string>
+    <string>1.0.0</string>
     <key>CFBundleVersion</key>
     <string>1</string>
     <key>LSMinimumSystemVersion</key>
@@ -26,5 +26,7 @@
     <string>public.app-category.utilities</string>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <key>NSHumanReadableCopyright</key>
+    <string>© 2026 BlackWolf™</string>
 </dict>
 </plist>
