@@ -10,6 +10,7 @@ All notable changes to Lockjaw. Dates are in the form YYYY-MM-DD.
   or key pressed before it started. Every press now keeps its release.
 - Right-click to lock works on the button press, so it no longer misses when the pointer
   moves a little before letting go.
+- The menu bar icon's clickable area is sized by macOS like the icons next to it.
 
 ## 1.0.2 — 2026-12-21
 

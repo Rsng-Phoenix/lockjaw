@@ -129,7 +129,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // MARK: Menu bar
 
     private func setUpStatusItem() {
-        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        // Sized by macOS like the icons next to it (same padding, same highlight width).
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         let menu = statusMenu
         menu.delegate = self
         // Items are enabled by hand in menuWillOpen; with auto-enabling on, isEnabled is ignored.
