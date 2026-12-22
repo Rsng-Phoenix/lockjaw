@@ -124,4 +124,51 @@ enum InputRules {
         guard subtype == specialKeySubtype else { return .block }
         return allowedSpecialKeys.contains(specialKeyType(data1: data1)) ? .pass : .block
     }
+
+    /// Modifier bits in an event's flags: Caps Lock, Shift, Control, Option, Command, Fn.
+    static let modifierMask: UInt64 = 0x0001_0000 | 0x0002_0000 | 0x0004_0000 | 0x0008_0000
+        | 0x0010_0000 | 0x0080_0000
+
+    /// A modifier key was let go: the held modifiers are now fewer, none added. Always let
+    /// through, so a key held when the lock started is not left "stuck" (a stuck Control
+    /// turns every click into a right-click). Letting go of a key can't type anything.
+    static func isModifierRelease(previousFlags: UInt64, newFlags: UInt64) -> Bool {
+        let before = previousFlags & modifierMask
+        let after = newFlags & modifierMask
+        return after != before && after & ~before == 0
+    }
+}
+
+/// Keeps every press and its release together while locked: a release is blocked only
+/// when its own press was blocked. A press made before the lock started (or let through,
+/// on an allowed spot) keeps its release, so macOS never thinks a button or key is still
+/// held down. (A right button left "down" makes the next clicks act as right-clicks.)
+struct PressTracker {
+    private var blockedButtons = Set<Int64>()
+    private var blockedKeys = Set<Int64>()
+
+    mutating func reset() {
+        blockedButtons.removeAll()
+        blockedKeys.removeAll()
+    }
+
+    mutating func buttonPressBlocked(_ button: Int64) {
+        blockedButtons.insert(button)
+    }
+
+    /// Whether to block this button's release (only when its press was blocked).
+    mutating func shouldBlockButtonRelease(_ button: Int64) -> Bool {
+        blockedButtons.remove(button) != nil
+    }
+
+    /// Key repeats are not recorded: a key held down since before the lock repeats, and
+    /// its release must still get through.
+    mutating func keyPressBlocked(_ keyCode: Int64, isRepeat: Bool) {
+        guard !isRepeat else { return }
+        blockedKeys.insert(keyCode)
+    }
+
+    mutating func shouldBlockKeyRelease(_ keyCode: Int64) -> Bool {
+        blockedKeys.remove(keyCode) != nil
+    }
 }

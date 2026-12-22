@@ -2,6 +2,15 @@
 
 All notable changes to Lockjaw. Dates are in the form YYYY-MM-DD.
 
+## Unreleased
+
+### Fixed
+- After locking with a right-click (or Control-click) on the menu bar icon, clicks could act
+  as right-clicks until the next real right-click: the lock swallowed the release of a button
+  or key pressed before it started. Every press now keeps its release.
+- Right-click to lock works on the button press, so it no longer misses when the pointer
+  moves a little before letting go.
+
 ## 1.0.2 — 2026-12-21
 
 ### Added

@@ -180,6 +180,30 @@ check("describe seconds", IdleTime.describe(45) == "45 s")
 check("describe minutes", IdleTime.describe(120) == "2 min")
 check("describe mixed", IdleTime.describe(90) == "1 min 30 s")
 
+// --- A release follows its press (no button or key left "stuck" after a lock)
+var tracker = PressTracker()
+check("release of a press made before the lock gets through", !tracker.shouldBlockButtonRelease(1))
+tracker.buttonPressBlocked(0)
+check("release of a blocked click is blocked", tracker.shouldBlockButtonRelease(0))
+check("each blocked press blocks only one release", !tracker.shouldBlockButtonRelease(0))
+tracker.keyPressBlocked(12, isRepeat: false)
+check("release of a blocked key is blocked", tracker.shouldBlockKeyRelease(12))
+tracker.keyPressBlocked(13, isRepeat: true)
+check("a key held since before the lock still gets its release", !tracker.shouldBlockKeyRelease(13))
+tracker.buttonPressBlocked(1)
+tracker.reset()
+check("a new lock starts with nothing held", !tracker.shouldBlockButtonRelease(1))
+let control: UInt64 = 0x0004_0000
+let shift: UInt64 = 0x0002_0000
+check("letting go of Control is a release",
+      InputRules.isModifierRelease(previousFlags: control, newFlags: 0))
+check("pressing Control is not a release",
+      !InputRules.isModifierRelease(previousFlags: 0, newFlags: control))
+check("swapping Control for Shift is not a release",
+      !InputRules.isModifierRelease(previousFlags: control, newFlags: shift))
+check("letting go of one of two is a release",
+      InputRules.isModifierRelease(previousFlags: control | shift, newFlags: shift))
+
 // --- Power / Touch ID button starts Touch ID (data1: key type << 16 | state << 8)
 check("power key press seen", InputRules.isPowerKeyPress(subtype: 8, data1: (6 << 16) | (0x0A << 8)))
 check("power key release ignored", !InputRules.isPowerKeyPress(subtype: 8, data1: (6 << 16) | (0x0B << 8)))

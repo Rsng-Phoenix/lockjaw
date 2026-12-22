@@ -20,6 +20,10 @@ final class InputBlocker {
     private var tap: CFMachPort?
     private var source: CFRunLoopSource?
     private var shiftHeld = false
+    /// The modifier keys held as of the last event (to tell a press from a release).
+    private var modifierFlags: UInt64 = 0
+    /// Which presses were blocked, so only their releases are blocked too.
+    private var presses = PressTracker()
     private var isActive = false
     /// macOS's own lock screen is up: let everything through there, but stay locked.
     var isPaused = false
@@ -49,7 +53,12 @@ final class InputBlocker {
         CGEvent.tapEnable(tap: newTap, enable: true)
         tap = newTap
         source = newSource
-        shiftHeld = false
+        // Keys held right now (e.g. Control in a Control-click on the menu bar icon) count
+        // as held, so letting go of them later is seen as a release and gets through.
+        let heldNow = CGEventSource.flagsState(.hidSystemState)
+        modifierFlags = heldNow.rawValue
+        shiftHeld = heldNow.contains(.maskShift)
+        presses.reset()
         gesturesSeen.removeAll()
         isActive = true
         return true
@@ -104,13 +113,21 @@ final class InputBlocker {
 
         switch raw {
         case RawEventType.keyDown:
+            let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
+            let isRepeat = event.getIntegerValueField(.keyboardEventAutorepeat) != 0
+            presses.keyPressBlocked(keyCode, isRepeat: isRepeat)
             delegate?.blockedKeyDown(event, shiftHeld: shiftHeld)
             return nil
         case RawEventType.keyUp:
-            return nil
+            let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
+            return presses.shouldBlockKeyRelease(keyCode) ? nil : pass
         case RawEventType.flagsChanged:
+            let newFlags = event.flags.rawValue
+            let isRelease = InputRules.isModifierRelease(previousFlags: modifierFlags,
+                                                         newFlags: newFlags)
+            modifierFlags = newFlags
             shiftHeld = event.flags.contains(.maskShift)
-            return nil
+            return isRelease ? pass : nil
         case RawEventType.systemDefined:
             guard let nsEvent = NSEvent(cgEvent: event) else { return nil }
             let subtype = Int(nsEvent.subtype.rawValue)
@@ -121,15 +138,17 @@ final class InputBlocker {
             }
             let decision = InputRules.decideSystemDefined(subtype: subtype, data1: data1)
             return decision == .pass ? pass : nil
-        case _ where RawEventType.mouseButtonDowns.contains(raw)
-            || RawEventType.mouseButtonUps.contains(raw):
+        case _ where RawEventType.mouseButtonUps.contains(raw):
+            // A release follows its press: blocked only if the press was blocked.
+            let button = event.getIntegerValueField(.mouseEventButtonNumber)
+            return presses.shouldBlockButtonRelease(button) ? nil : pass
+        case _ where RawEventType.mouseButtonDowns.contains(raw):
             let rects = delegate?.allowedClickRects() ?? []
             if InputRules.decideMouseButton(at: event.location, allowedRects: rects) == .pass {
                 return pass
             }
-            if RawEventType.mouseButtonDowns.contains(raw) {
-                delegate?.blockedClick(at: event.location)
-            }
+            presses.buttonPressBlocked(event.getIntegerValueField(.mouseEventButtonNumber))
+            delegate?.blockedClick(at: event.location)
             return nil
         default:
             // Drags, scrolling and trackpad gestures: dropped, nothing shown.

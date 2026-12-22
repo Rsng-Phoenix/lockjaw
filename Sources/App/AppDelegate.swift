@@ -153,10 +153,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(.separator())
         quitItem.target = self
         menu.addItem(quitItem)
-        // Left click opens the menu; right click (or Control-click) locks at once.
+        // Left click opens the menu; right click (or Control-click) locks at once. The lock
+        // fires on the right-button press, not its release: a release only counts when the
+        // pointer is still exactly on the icon, which made right-click-to-lock easy to miss.
+        // (The blocker always lets that press's release through; see PressTracker.)
         item.button?.target = self
         item.button?.action = #selector(statusIconClicked)
-        item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        item.button?.sendAction(on: [.leftMouseUp, .rightMouseDown])
         item.button?.toolTip = "\(Config.appName): click for the menu, right-click to lock now"
         statusItem = item
         refreshIcon()
@@ -164,7 +167,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func statusIconClicked() {
         guard let event = NSApp.currentEvent else { return }
-        let isRightClick = event.type == .rightMouseUp || event.modifierFlags.contains(.control)
+        let isRightClick = event.type == .rightMouseDown || event.modifierFlags.contains(.control)
         if isRightClick {
             log.notice("lock.requested source=right-click")
             lockNow(fromIdle: false)
