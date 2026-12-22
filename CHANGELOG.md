@@ -2,7 +2,7 @@
 
 All notable changes to Lockjaw. Dates are in the form YYYY-MM-DD.
 
-## Unreleased
+## 1.0.3 — 2026-12-22
 
 ### Fixed
 - After locking with a right-click (or Control-click) on the menu bar icon, clicks could act

@@ -13,7 +13,7 @@
   <img alt="License: GPL v3" src="https://img.shields.io/badge/license-GPL%20v3-blue">
   <img alt="macOS 14+" src="https://img.shields.io/badge/macOS-14%2B-000000?logo=apple&logoColor=white">
   <img alt="Apple Silicon and Intel" src="https://img.shields.io/badge/Apple%20Silicon%20%2B%20Intel-universal-555555">
-  <img alt="Version 1.0.2" src="https://img.shields.io/badge/version-1.0.2-4CC2FF">
+  <img alt="Version 1.0.3" src="https://img.shields.io/badge/version-1.0.3-4CC2FF">
   <img alt="No network access" src="https://img.shields.io/badge/network-none-2EA44F">
 </p>
 
