@@ -100,11 +100,127 @@ enum Config {
     /// "Pause Auto-Lock" in the menu: the ready-made lengths, and the longest custom one.
     static let pauseChoicesMinutes = [5, 10, 30, 60]
     static let pauseMaxMinutes = 24 * 60
+    /// Keep Awake (menu): ready-made lengths, the longest custom length, and the battery
+    /// level below which a session stops (when its "stop on low battery" option is on).
+    static let keepAwakeMinuteChoices = [5, 10, 15, 30, 45]
+    static let keepAwakeHourChoices = [1, 2, 3, 4, 6, 8, 12]
+    /// "While a file is downloading" ends once the file stops changing for this long.
+    static let keepAwakeDownloadQuietSeconds: TimeInterval = 120
+    /// How often the downloading file's size is read, and how many files of a package
+    /// (Safari's .download) are counted at most.
+    static let keepAwakeDownloadCheckSeconds: TimeInterval = 5
+    static let keepAwakeDownloadMaxFiles = 200
+    /// A Keep Awake or Pause dialog left open closes by itself (as Cancel) after this long, so
+    /// it can't hold off auto-lock.
+    static let dialogTimeoutSeconds: TimeInterval = 120
+    /// The number box in the Pause and Keep Awake dialogs.
+    static let dialogFieldWidth: CGFloat = 120
+    static let dialogFieldHeight: CGFloat = 24
+    /// App icons in the "While an App Runs" menu, in points.
+    static let menuAppIconSize: CGFloat = 16
+    /// The most pmset steps LidKeeper.restoreAll can run on quit, counted: (1) the one already
+    /// running (its wait plus a second kill wait, as a straggler), (2) sleep back on, (3) Low
+    /// Power Mode and (4) sleep now inside it, (5) Low Power Mode again; a waiting or owed
+    /// sleep now takes the place of (3)–(4), as it sends at most one. Five, plus one spare.
+    static let lidRestoreSteps = 6
+    /// The longest putting lid settings back can take on quit: each step up to lidCommandTimeout
+    /// plus lidCommandKillWaitSeconds.
+    static let lidRestoreWorstSeconds: TimeInterval = TimeInterval(lidRestoreSteps) * (lidCommandTimeout + lidCommandKillWaitSeconds)
+        + lidStragglerAllowanceSeconds
+    /// Extra time on quit for earlier commands that were stopped but hadn't ended (each is
+    /// given lidCommandKillWaitSeconds more; a few at most).
+    static let lidStragglerAllowanceSeconds: TimeInterval = 3 * lidCommandKillWaitSeconds
+    /// After kill/Ctrl+C, how long putting lid settings back may take before the app just ends.
+    static let quitSignalGraceSeconds: TimeInterval = lidRestoreWorstSeconds + 2
+    /// "Until a Time…" opens set to this far ahead.
+    static let keepAwakeUntilTimeDefaultSeconds: TimeInterval = 60 * 60
+    static let keepAwakeMaxMinutes = 24 * 60
+    static let keepAwakeLowBatteryPercent = 20
+    static let defaultKeepAwakeStopOnLowBattery = true
+    /// Off by default: the screen-dark switch (lid-closed mode) and the privacy cover.
+    static let defaultLidDimScreen = false
+    static let defaultCoverWhileLocked = false
+    static let defaultCoverBlack = false
+    /// Off: Keep Awake keeps the display on too.
+    static let defaultKeepAwakeAllowDisplaySleep = false
+    /// Black cover: seconds without real input before the built-in screen turns fully off
+    /// (0 = never), the choices in Settings, and how often it's checked while locked.
+    static let defaultBlackoutDelaySeconds = 5
+    static let blackoutDelayChoices = [0, 5, 10, 30, 60]
+    /// How late the repeating checks may fire, as a share of their interval (lets macOS batch
+    /// wake-ups while a Mac sits locked for hours).
+    static let timerToleranceFraction = 0.5
+    /// While the blackout has it dark: how often it checks nothing raised the brightness.
+    static let blackoutKeepDarkSeconds: TimeInterval = 1
+    static let blackoutCheckSeconds: TimeInterval = 0.2
+    static let blackoutBrightness: Float = 0
+    /// A brightness this close to the dark level still counts as dark (a crash leftover is then
+    /// put back; above it, the owner has set a brightness since).
+    static let darkBrightnessMargin: Float = 0.02
+    /// The most displays read when looking for the built-in one or an external one.
+    static let maxDisplays = 16
+    static let keepAwakeLowBatteryChoices = [10, 20, 30, 50]
+    /// While locked, the Mac follows its own sleep settings unless the owner picks otherwise.
+    static let defaultLockedAwakeMode = LockedAwakeMode.followMac
+    /// What "Keep the Mac awake while locked" turns on the first time: the display stays on too.
+    static let defaultLockedAwakeOnMode = LockedAwakeMode.displayOn
+    /// The name macOS shows for Lockjaw's "stay awake" request (`pmset -g assertions`).
+    static let keepAwakeReason = "\(appName): keeping this Mac awake"
+    /// Lid-closed mode: the one system rule (sudoers) that lets Lockjaw switch lid-close
+    /// sleep and Low Power Mode without asking for the admin password each time.
+    /// One file per macOS account: /etc/sudoers.d/lockjaw-<account number>.
+    static let sudoersFolder = "/etc/sudoers.d"
+    static let sudoersFilePrefix = "lockjaw-"
+    /// The one shared rule file an early test build used; removed whenever the rule changes.
+    static let legacySudoersFile = "/etc/sudoers.d/lockjaw"
+    /// With "slow down when hot", how long Low Power Mode gets to cool a "serious" Mac before
+    /// it is put to sleep anyway.
+    static let heatSlowDownSeconds: TimeInterval = 5 * 60
+    /// How long the Mac must stay below "serious" before it counts as cooled down (Low Power
+    /// Mode off again, lid-closed mode allowed again after a heat sleep).
+    static let heatCoolDownSeconds: TimeInterval = 3 * 60
+    /// After a pmset command fails, how long before Lockjaw tries it again.
+    static let lidRetrySeconds: TimeInterval = 60
+    /// The longest one pmset command may take before it's given up on.
+    static let lidCommandTimeout: TimeInterval = 10
+    /// After a timed-out pmset is stopped, how long to wait for it to really end: until then its
+    /// change may still land, so Lockjaw can't yet tell what is set.
+    static let lidCommandKillWaitSeconds: TimeInterval = 2
+    /// How many times a failed "sleep now" (lid shut, lid-close sleep back on) is tried.
+    static let lidSleepNowTries = 10
+    /// While pmset runs: how often a quit's wait checks it, and the run-loop slice the app keeps
+    /// turning in meanwhile (so the lock and timers keep working).
+    static let lidCommandPollMicroseconds: useconds_t = 20_000
+    static let lidCommandSliceSeconds: TimeInterval = 0.05
+    /// After macOS says it will log out, restart or shut down, how long Lockjaw holds back from
+    /// telling a shut Mac to sleep (if the logout was cancelled, normal rules apply again).
+    static let powerOffCancelledAfterSeconds: TimeInterval = 120
+    /// After the lid opens, how many failed tries at restoring the brightness (once a second;
+    /// the display may still be coming back) before it's logged as failed (it keeps trying).
+    static let dimRestoreTries = 10
+    /// The screen brightness Lockjaw sets while the lid is closed (0 = backlight off).
+    static let lidClosedBrightness: Float = 0
+    /// Privacy cover (Settings → Privacy): its fade, the darkening over the blur, its words.
+    static let coverFadeSeconds: TimeInterval = 0.35
+    static let coverDimAlpha: CGFloat = 0.35
+    static let coverText = "Locked · work keeps running"
+    static let coverTextSize: CGFloat = 15
+    static let coverTextAlpha: CGFloat = 0.7
     /// The Settings window: its width, and its tallest height. On a shorter screen it is
     /// made to fit, with this much room left; the settings scroll inside it.
-    static let settingsWindowWidth: CGFloat = 480
+    static let settingsWindowWidth: CGFloat = 760
+    static let settingsSidebarWidth: CGFloat = 190
+    /// Around the message under a Settings page and the signature under the sidebar.
+    static let settingsMessagePadding = CGSize(width: 20, height: 10)
     static let settingsWindowMaxHeight: CGFloat = 640
     static let settingsWindowScreenMargin: CGFloat = 80
+    /// Menu bar icon animations: the lock dropping in, lifting away, frames per second, how
+    /// high it starts (icon grid units) and how much it squashes on landing.
+    static let menuIconLockSeconds: TimeInterval = 0.6
+    static let menuIconUnlockSeconds: TimeInterval = 0.45
+    static let menuIconFramesPerSecond = 30.0
+    static let menuIconDropHeight = 6.0
+    static let menuIconSquash = 0.18
     /// The "How to use" and "Check for Updates" windows (the guide also fits short screens).
     static let infoWindowWidth: CGFloat = 460
     static let howToWindowHeight: CGFloat = 600
@@ -113,6 +229,8 @@ enum Config {
 
     // Surprise: the fake search (Cmd+Space or the Spotlight menu bar icon) and its reveal
     static let defaultSurpriseText = "This Mac is locked"
+    /// The fake search is off until the owner turns it on (then it scans the installed apps).
+    static let defaultSurpriseEnabled = false
     static let surpriseTextMaxLength = 60
     static let surpriseResultsLimit = 6
     /// Names the owner can add to the fake search that aren't installed: how many, how long.
@@ -144,9 +262,48 @@ enum Config {
     // Keychain item holding the password hash
     static let keychainService = bundleID
     static let keychainAccount = "unlock-password"
-    /// Where updates come from: the menu opens this page in the browser (the app itself
-    /// never connects), and copies the install command, which also updates.
+    /// Where updates come from. Lockjaw goes online only when the owner opens Check for
+    /// Updates: it asks GitHub's public release API for the latest release, and on Update
+    /// Now downloads that release's zip (only from releaseDownloadPrefix).
     static let latestReleaseURL = "https://github.com/Rsng-Phoenix/lockjaw/releases/latest"
+    static let projectPageURL = "https://github.com/Rsng-Phoenix/lockjaw"
+    static let releaseAPIURL = "https://api.github.com/repos/Rsng-Phoenix/lockjaw/releases/latest"
+    static let releaseDownloadPrefix = "https://github.com/Rsng-Phoenix/lockjaw/releases/download/"
+    static let releaseZipName = "\(appName)-macOS.zip"
+    /// How long one request may stay silent, and how long a whole download may take.
+    static let updateRequestTimeout: TimeInterval = 15
+    static let updateDownloadTimeout: TimeInterval = 180
+    /// After Restart to Update, how long the swap waits for this copy to quit (checking every
+    /// updateQuitPollSeconds). Quitting first puts lid settings back, which can take up to
+    /// lidRestoreWorstSeconds. Past that it doesn't swap: it waits for the quit, then reopens
+    /// the app as it was.
+    static let updateQuitWaitSeconds = lidRestoreWorstSeconds + 15
+    static let updateQuitPollSeconds = 0.1
+    /// The temp folder name start of a downloaded update (the helper refuses any other folder),
+    /// and the longest unzip or signature check allowed.
+    static let updateFolderPrefix = "\(appName)-update-"
+    static let updateToolTimeout: TimeInterval = 60
+    /// If Lockjaw still hasn't quit this long after updateQuitWaitSeconds, the swap helper gives
+    /// up without reopening it.
+    static let updateHelperMaxWaitSeconds: TimeInterval = 600
+    /// Hosts a download may be redirected to (GitHub hands release files over from its own
+    /// download servers); any other redirect is refused.
+    static let updateAllowedHostSuffixes = [".github.com", ".githubusercontent.com"]
+    static let updateAllowedHosts = ["github.com"]
+    /// Tools the update runs (unzip, signature check, the swap helper's shell and renames,
+    /// opening the app, the system log).
+    static let unzipTool = "/usr/bin/ditto"
+    /// Copies the checked app next to the installed one (ditto keeps the bundle intact).
+    static let copyTool = "/usr/bin/ditto"
+    /// Shows the alert when a swap leaves no app to open (runs an AppleScript line).
+    static let alertTool = "/usr/bin/osascript"
+    static let codesignTool = "/usr/bin/codesign"
+    static let shellTool = "/bin/sh"
+    static let moveTool = "/bin/mv"
+    static let openTool = "/usr/bin/open"
+    static let systemLogger = "/usr/bin/logger"
+    /// Tells Finder about the swapped app (as install.sh does).
+    static let launchServicesRegister = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
     static let installCommand =
         "curl -fsSL https://raw.githubusercontent.com/Rsng-Phoenix/lockjaw/main/install.sh | bash"
     /// Where the password hash is kept: a private file (only the owner's account can read

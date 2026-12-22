@@ -16,6 +16,36 @@ enum SettingsKeys {
     static let surpriseChosenApps = "surpriseChosenApps"
     /// Names the owner added that aren't installed (shown with a plain app icon).
     static let surpriseExtraNames = "surpriseExtraNames"
+    /// While locked: follow the Mac's sleep settings, keep the Mac awake, or the Mac and display.
+    static let lockedAwakeMode = "lockedAwakeMode"
+    /// The while-locked display choice kept while "Keep the Mac awake while locked" is off.
+    static let lockedAwakeModeWhenOn = "lockedAwakeModeWhenOn"
+    /// Keep Awake (menu) options: let the display sleep; stop on low battery.
+    static let keepAwakeAllowDisplaySleep = "keepAwakeAllowDisplaySleep"
+    static let keepAwakeStopOnLowBattery = "keepAwakeStopOnLowBattery"
+    static let keepAwakeLowBatteryPercent = "keepAwakeLowBatteryPercent"
+    /// Lid & Heat switches (all lid ones start off; the heat ones start on).
+    static let lidAwakeOnCharger = "lidAwakeOnCharger"
+    static let lidAwakeOnBattery = "lidAwakeOnBattery"
+    static let lidDimScreen = "lidDimScreen"
+    static let heatSlowDown = "heatSlowDown"
+    static let heatSleep = "heatSleep"
+    /// Set while Lockjaw has lid-close sleep off / Low Power Mode on (with the source it was
+    /// set for: "c" or "b") / the screen dimmed (old brightness and display), so a crash is
+    /// undone at the next start.
+    static let sleepDisabledByLockjaw = "sleepDisabledByLockjaw"
+    static let lowPowerSourceByLockjaw = "lowPowerSourceByLockjaw"
+    static let dimmedBrightness = "dimmedBrightness"
+    static let dimmedDisplay = "dimmedDisplay"
+    /// Lockjaw quit for an update with the lid shut and the sleep it owed skipped: the new
+    /// version sleeps the Mac once it has opened (if the lid is still shut and it isn't docked).
+    static let sleepOwedAfterUpdate = "sleepOwedAfterUpdate"
+    /// The version a Restart to Update is installing, checked at the next start.
+    static let updateExpectedVersion = "updateExpectedVersion"
+    /// Privacy: cover the screen while locked, and black instead of blur.
+    static let coverWhileLocked = "coverWhileLocked"
+    static let coverBlack = "coverBlack"
+    static let blackoutDelaySeconds = "blackoutDelaySeconds"
     /// The "How to use" window has been shown once (it opens by itself on first start).
     static let howToShown = "howToShown"
     /// Set when the owner declined to let the app read the old password hash.

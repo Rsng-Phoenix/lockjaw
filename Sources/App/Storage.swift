@@ -124,14 +124,78 @@ final class AppSettings: ObservableObject {
         didSet { UserDefaults.standard.set(surpriseExtraNames, forKey: Key.surpriseExtraNames) }
     }
 
+    /// While locked, how much of the Mac stays awake (see LockedAwakeMode).
+    @Published var lockedAwakeMode: LockedAwakeMode {
+        didSet { UserDefaults.standard.set(lockedAwakeMode.rawValue, forKey: Key.lockedAwakeMode) }
+    }
+
+    /// Keep Awake (menu): let the display turn off while the Mac stays awake.
+    @Published var keepAwakeAllowDisplaySleep: Bool {
+        didSet { UserDefaults.standard.set(keepAwakeAllowDisplaySleep, forKey: Key.keepAwakeAllowDisplaySleep) }
+    }
+
+    /// Keep Awake: on battery below keepAwakeLowBatteryPercent, end a session and pause the
+    /// while-locked keep-awake.
+    @Published var keepAwakeStopOnLowBattery: Bool {
+        didSet { UserDefaults.standard.set(keepAwakeStopOnLowBattery, forKey: Key.keepAwakeStopOnLowBattery) }
+    }
+
+    /// The battery level (percent) below which keeping awake stops.
+    @Published var keepAwakeLowBatteryPercent: Int {
+        didSet { UserDefaults.standard.set(keepAwakeLowBatteryPercent, forKey: Key.keepAwakeLowBatteryPercent) }
+    }
+
+    @Published var lidAwakeOnCharger: Bool {
+        didSet { UserDefaults.standard.set(lidAwakeOnCharger, forKey: Key.lidAwakeOnCharger) }
+    }
+    @Published var lidAwakeOnBattery: Bool {
+        didSet { UserDefaults.standard.set(lidAwakeOnBattery, forKey: Key.lidAwakeOnBattery) }
+    }
+    @Published var lidDimScreen: Bool {
+        didSet { UserDefaults.standard.set(lidDimScreen, forKey: Key.lidDimScreen) }
+    }
+    @Published var heatSlowDown: Bool {
+        didSet { UserDefaults.standard.set(heatSlowDown, forKey: Key.heatSlowDown) }
+    }
+    @Published var heatSleep: Bool {
+        didSet { UserDefaults.standard.set(heatSleep, forKey: Key.heatSleep) }
+    }
+    @Published var coverWhileLocked: Bool {
+        didSet { UserDefaults.standard.set(coverWhileLocked, forKey: Key.coverWhileLocked) }
+    }
+    @Published var coverBlack: Bool {
+        didSet { UserDefaults.standard.set(coverBlack, forKey: Key.coverBlack) }
+    }
+    /// Black cover: seconds without real input before the screen turns fully off (0 = never).
+    @Published var blackoutDelaySeconds: Int {
+        didSet { UserDefaults.standard.set(blackoutDelaySeconds, forKey: Key.blackoutDelaySeconds) }
+    }
+
+    var lidSwitches: LidSwitches {
+        LidSwitches(stayAwakeOnCharger: lidAwakeOnCharger, stayAwakeOnBattery: lidAwakeOnBattery,
+                    slowDownWhenHot: heatSlowDown, sleepWhenHot: heatSleep)
+    }
+
     private init() {
         let defaults = UserDefaults.standard
         defaults.register(defaults: [Key.autoLock: true,
                                      Key.mouseMovementCounts: true,
                                      Key.showClickSign: true,
                                      Key.showCornerLock: true,
-                                     Key.surpriseEnabled: true,
-                                     Key.surpriseText: Config.defaultSurpriseText])
+                                     Key.surpriseEnabled: Config.defaultSurpriseEnabled,
+                                     Key.surpriseText: Config.defaultSurpriseText,
+                                     Key.lockedAwakeMode: Config.defaultLockedAwakeMode.rawValue,
+                                     Key.keepAwakeStopOnLowBattery: Config.defaultKeepAwakeStopOnLowBattery,
+                                     Key.keepAwakeLowBatteryPercent: Config.keepAwakeLowBatteryPercent,
+                                     // Lid-closed mode off, heat protection on (checked).
+                                     Key.lidAwakeOnCharger: LidSwitches.defaults.stayAwakeOnCharger,
+                                     Key.lidAwakeOnBattery: LidSwitches.defaults.stayAwakeOnBattery,
+                                     Key.lidDimScreen: Config.defaultLidDimScreen,
+                                     Key.heatSlowDown: LidSwitches.defaults.slowDownWhenHot,
+                                     Key.heatSleep: LidSwitches.defaults.sleepWhenHot,
+                                     Key.coverWhileLocked: Config.defaultCoverWhileLocked,
+                                     Key.coverBlack: Config.defaultCoverBlack,
+                                     Key.keepAwakeAllowDisplaySleep: Config.defaultKeepAwakeAllowDisplaySleep])
         autoLock = defaults.bool(forKey: Key.autoLock)
         if defaults.object(forKey: Key.idleSeconds) != nil {
             idleSeconds = IdleTime.clamp(defaults.integer(forKey: Key.idleSeconds))
@@ -148,6 +212,21 @@ final class AppSettings: ObservableObject {
         surpriseOnlyChosen = defaults.bool(forKey: Key.surpriseOnlyChosen)
         surpriseChosenApps = defaults.stringArray(forKey: Key.surpriseChosenApps) ?? []
         surpriseExtraNames = defaults.stringArray(forKey: Key.surpriseExtraNames) ?? []
+        lockedAwakeMode = LockedAwakeMode(rawValue: defaults.string(forKey: Key.lockedAwakeMode) ?? "")
+            ?? Config.defaultLockedAwakeMode
+        keepAwakeAllowDisplaySleep = defaults.bool(forKey: Key.keepAwakeAllowDisplaySleep)
+        keepAwakeStopOnLowBattery = defaults.bool(forKey: Key.keepAwakeStopOnLowBattery)
+        lidAwakeOnCharger = defaults.bool(forKey: Key.lidAwakeOnCharger)
+        lidAwakeOnBattery = defaults.bool(forKey: Key.lidAwakeOnBattery)
+        lidDimScreen = defaults.bool(forKey: Key.lidDimScreen)
+        heatSlowDown = defaults.bool(forKey: Key.heatSlowDown)
+        heatSleep = defaults.bool(forKey: Key.heatSleep)
+        coverWhileLocked = defaults.bool(forKey: Key.coverWhileLocked)
+        coverBlack = defaults.bool(forKey: Key.coverBlack)
+        blackoutDelaySeconds = BlackoutRules.delay(stored: defaults.object(forKey: Key.blackoutDelaySeconds) as? Int)
+        let percent = defaults.integer(forKey: Key.keepAwakeLowBatteryPercent)
+        keepAwakeLowBatteryPercent = Config.keepAwakeLowBatteryChoices.contains(percent)
+            ? percent : Config.keepAwakeLowBatteryPercent
     }
 
     /// The wait before auto-lock, or nil when auto-lock is off.

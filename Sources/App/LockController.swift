@@ -40,6 +40,15 @@ final class LockController: InputBlockerDelegate {
     private let reveal = SurpriseReveal()
     private let clickSign = ClickSign()
     private let cornerLock = CornerLock()
+    private let cover = PrivacyCover()
+    /// Real pointer or keyboard use the blocker doesn't see (pointer moves), as uptime seconds;
+    /// set by the app (from its idle watcher).
+    var lastRealActivity: () -> TimeInterval = { 0 }
+    /// While locked: checks whether the black cover's blackout should be on.
+    private var blackoutTimer: Timer?
+    /// The blackout's countdown starts here at the latest (the lock, a wake, the end of
+    /// macOS's lock screen), even without input since.
+    private var blackoutCountFrom: TimeInterval = 0
     /// The apps the fake search lists (loaded by the app at launch).
     let appCatalog = AppCatalog()
 
@@ -68,6 +77,8 @@ final class LockController: InputBlockerDelegate {
         ) { [weak self] _ in
             self?.syncSystemLock()
             self?.blocker.ensureEnabled()
+            // The key that woke the Mac may never reach the lock: count the wake as use.
+            self?.blackoutCountFrom = ProcessInfo.processInfo.systemUptime
         })
     }
 
@@ -127,7 +138,7 @@ final class LockController: InputBlockerDelegate {
 
     @discardableResult
     func lock() -> LockFailure? {
-        guard state == .unlocked else { return nil }
+        guard state == .unlocked, !quitting else { return nil }
         guard let record else { return .noPassword }
         guard blocker.start() else { return .noAccessibility }
         endPreview()
@@ -135,11 +146,17 @@ final class LockController: InputBlockerDelegate {
         lockSession += 1
         syncSystemLock()
         state = .locked
+        if AppSettings.shared.coverWhileLocked { cover.show(black: AppSettings.shared.coverBlack) }
+        startBlackoutWatch()
         let corner = AppSettings.shared.showCornerLock ? cornerLock.centre : nil
         let session = lockSession
         overlay.playLock(toward: corner) { [weak self] in
-            guard let self, self.state == .locked, self.lockSession == session,
-                  AppSettings.shared.showCornerLock else { return }
+            guard let self else { return }
+            guard self.state == .locked, self.lockSession == session,
+                  AppSettings.shared.showCornerLock else {
+                log.notice("corner.skipped locked=\(self.state == .locked, privacy: .public) sameLock=\(self.lockSession == session, privacy: .public) setting=\(AppSettings.shared.showCornerLock, privacy: .public)")
+                return
+            }
             self.cornerLock.show()
         }
         if Permissions.secureTypingIsOn {
@@ -149,6 +166,20 @@ final class LockController: InputBlockerDelegate {
         scheduleSafetyUnlock()
         return nil
     }
+
+    /// Quitting (a kill signal, logout, restart): keys and clicks go through at once and no new
+    /// lock starts (putting lid settings back may take a while before the app ends).
+    func releaseInputForQuit() {
+        quitting = true
+        blocker.stopNow()
+        // And the screen can be seen: the blackout's brightness comes back now (not after the lid
+        // settings' pmset waits; a shut lid's own dark screen stays the lid's).
+        blackoutTimer?.invalidate()
+        blackoutTimer = nil
+        ScreenDimmer.shared.setBlackout(false)
+        cover.hideAtOnce()
+    }
+    private var quitting = false
 
     func unlock(_ method: UnlockMethod) {
         guard state == .locked else { return }
@@ -165,9 +196,54 @@ final class LockController: InputBlockerDelegate {
         clickSign.hide()
         let corner = cornerLock.shownCentre
         cornerLock.hide()
+        stopBlackoutWatch()
+        cover.hide()
         overlay.playUnlock(from: corner)
         state = .unlocked
         log.notice("lock.ended method=\(method.rawValue, privacy: .public)")
+    }
+
+    // MARK: Blackout
+
+    /// The lid was opened: like a wake, it counts as use (the screen just came back).
+    func lidOpened() { blackoutCountFrom = ProcessInfo.processInfo.systemUptime }
+
+    private func startBlackoutWatch() {
+        blackoutCountFrom = ProcessInfo.processInfo.systemUptime
+        blackoutTimer?.invalidate()
+        blackoutTimer = nil
+        // Only with the black cover and a delay (settings can't change while locked). Its panels
+        // may come later (no screen at lock time): each check asks whether it's up.
+        let settings = AppSettings.shared
+        guard settings.coverWhileLocked, settings.coverBlack, settings.blackoutDelaySeconds > 0 else { return }
+        // Common modes: it also runs while a menu is open.
+        let timer = Timer(timeInterval: Config.blackoutCheckSeconds, repeats: true) { [weak self] _ in
+            self?.checkBlackout()
+        }
+        timer.tolerance = Config.blackoutCheckSeconds * Config.timerToleranceFraction   // (a locked Mac may sit for hours)
+        RunLoop.main.add(timer, forMode: .common)
+        blackoutTimer = timer
+    }
+
+    private func stopBlackoutWatch() {
+        blackoutTimer?.invalidate()
+        blackoutTimer = nil
+        ScreenDimmer.shared.setBlackout(false)
+    }
+
+    private func checkBlackout() {
+        // While macOS's own lock screen is up, input isn't seen here: its end counts as use
+        // (a Touch ID login makes no key press), so the cover shows before going dark.
+        if blocker.isPaused { blackoutCountFrom = ProcessInfo.processInfo.systemUptime }
+        let lastInput = max(blackoutCountFrom, blocker.lastHardwareInput, lastRealActivity())
+        // Not while macOS's own lock screen is up (Lockjaw lets everything through then), nor
+        // while the unlock panel or Touch ID waits for the owner.
+        let dark = BlackoutRules.shouldBeDark(
+            locked: state == .locked && !blocker.isPaused && !unlockPanel.isVisible && !touchID.isListening,
+            blackCoverShown: cover.isBlackShown,
+            delaySeconds: AppSettings.shared.blackoutDelaySeconds,
+            secondsSinceInput: ProcessInfo.processInfo.systemUptime - lastInput)
+        ScreenDimmer.shared.setBlackout(dark)
     }
 
     // MARK: InputBlockerDelegate
@@ -466,6 +542,7 @@ final class LockController: InputBlockerDelegate {
 
     func preview() {
         guard state == .unlocked else { return }
+        if AppSettings.shared.surpriseEnabled { appCatalog.loadIfNeeded() }
         isPreviewing = true
         let session = previewSession
         let screen = Glass.activeScreen

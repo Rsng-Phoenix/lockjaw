@@ -16,6 +16,8 @@ protocol InputBlockerDelegate: AnyObject {
 /// is killed, macOS removes the catch and the keyboard works again.
 final class InputBlocker {
     weak var delegate: InputBlockerDelegate?
+    /// When a real key, click or scroll last came in while locked (uptime seconds).
+    private(set) var lastHardwareInput: TimeInterval = 0
 
     private var tap: CFMachPort?
     private var source: CFRunLoopSource?
@@ -71,6 +73,14 @@ final class InputBlocker {
         log.notice("blocker.reenabled reason=wake")
     }
 
+    /// For quitting, never from inside the catch's callback: turns the catch off right away
+    /// (the main thread may then be busy for seconds, and a catch that can't answer slows
+    /// every key), then stops as usual.
+    func stopNow() {
+        if let tap { CGEvent.tapEnable(tap: tap, enable: false) }
+        stop()
+    }
+
     /// Lets everything through at once, then removes the catch on the next run-loop turn.
     /// (stop() is often called from inside the catch's own callback, the moment the last
     /// password key arrives, and removing it from inside that callback is not safe.)
@@ -104,12 +114,15 @@ final class InputBlocker {
         guard isActive, !isPaused else { return pass }
         let pid = event.getIntegerValueField(.eventSourceUnixProcessID)
         if InputRules.gestureTypes.contains(raw) {
+            // (A real one still counts as use, for the blackout.)
+            if InputRules.isHardware(sourcePID: pid) { lastHardwareInput = ProcessInfo.processInfo.systemUptime }
             if gesturesSeen.insert(raw).inserted {
                 log.notice("gesture.blocked type=\(raw, privacy: .public) pid=\(pid, privacy: .public)")
             }
             return nil
         }
         guard InputRules.isHardware(sourcePID: pid) else { return pass }
+        lastHardwareInput = ProcessInfo.processInfo.systemUptime
 
         switch raw {
         case RawEventType.keyDown:

@@ -20,7 +20,12 @@ final class AppCatalog {
     private(set) var entries: [Entry] = []
     private var iconCache: [String: NSImage] = [:]
 
-    func load() {
+    private var loaded = false
+
+    /// Scans the installed apps once, in the background; only when the fake search is on.
+    func loadIfNeeded() {
+        guard !loaded else { return }
+        loaded = true
         DispatchQueue.global(qos: .utility).async {
             let found = Self.scan()
             DispatchQueue.main.async { self.entries = found }
