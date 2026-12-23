@@ -73,6 +73,19 @@ enum IconMotion {
         return look
     }
 
+    /// The Fade style: the lock fades in where it rests and the keyboard darkens with it
+    /// (unlocking is the same, backwards).
+    static func fading(_ base: IconLook, t raw: Double, locking: Bool) -> IconLook {
+        let t = min(max(raw, 0), 1)
+        let shown = locking ? t : 1 - t
+        var look = base
+        var pose = LockPose()
+        pose.alpha = shown
+        look.lock = shown <= 0 ? nil : pose
+        look.keyboardDark = shown
+        return look
+    }
+
     static func unlocking(_ base: IconLook, t raw: Double) -> IconLook {
         let t = min(max(raw, 0), 1)
         var look = base
@@ -96,13 +109,16 @@ struct IconAnimator: Equatable {
     private(set) var progress = 0.0
     private(set) var direction = 1.0
     private(set) var running = false
+    private(set) var style = IconAnimationStyle.lockDrop
 
-    /// Starts the motion towards locked or unlocked, or turns the running one around.
-    mutating func start(locking toLocking: Bool) {
+    /// Starts the motion towards locked or unlocked, or turns the running one around (in the
+    /// style it started with, so it never jumps).
+    mutating func start(locking toLocking: Bool, style newStyle: IconAnimationStyle = .lockDrop) {
         if running {
             direction = locking == toLocking ? 1 : -1
             return
         }
+        style = newStyle
         locking = toLocking
         progress = 0
         direction = 1
@@ -117,7 +133,8 @@ struct IconAnimator: Equatable {
         // (The motion sets the lock and the keyboard; a mark would hide the lock.)
         var still = base
         still.mark = .none
-        let frame = locking ? IconMotion.locking(still, t: progress) : IconMotion.unlocking(still, t: progress)
+        let frame = style == .fade ? IconMotion.fading(still, t: progress, locking: locking)
+            : locking ? IconMotion.locking(still, t: progress) : IconMotion.unlocking(still, t: progress)
         if direction > 0 ? progress >= 1 : progress <= 0 { running = false }
         return frame
     }

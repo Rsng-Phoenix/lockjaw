@@ -30,6 +30,7 @@ enum SettingsKeys {
     static let lidDimScreen = "lidDimScreen"
     static let heatSlowDown = "heatSlowDown"
     static let heatSleep = "heatSleep"
+    static let heatSleepOnCharger = "heatSleepOnCharger"
     /// Set while Lockjaw has lid-close sleep off / Low Power Mode on (with the source it was
     /// set for: "c" or "b") / the screen dimmed (old brightness and display), so a crash is
     /// undone at the next start.
@@ -45,6 +46,9 @@ enum SettingsKeys {
     /// Privacy: cover the screen while locked, and black instead of blur.
     static let coverWhileLocked = "coverWhileLocked"
     static let coverBlack = "coverBlack"
+    static let coverText = "coverText"
+    static let lockAnimation = "lockAnimation"
+    static let iconAnimation = "iconAnimation"
     static let blackoutDelaySeconds = "blackoutDelaySeconds"
     /// The "How to use" window has been shown once (it opens by itself on first start).
     static let howToShown = "howToShown"

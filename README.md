@@ -33,13 +33,14 @@ agents, automation and remote desktop keep working), and it can keep the Mac awa
 as you need, even with the lid closed, with heat protection on by default.
 
 - **Nothing reacts to typing.** Type your Lockjaw password anywhere; the moment the last key is
-  right, a water-drop ripple runs across the screen and you're back. A wrong key shows nothing.
+  right, a water-drop ripple runs across the screen (the default animation) and you're back. A
+  wrong key shows nothing.
 - **Remote desktop still works.** Only the real keyboard and trackpad are blocked. Input from
   remote desktop tools and automation passes through.
 - **Your media keys still work.** Mouse movement, brightness, volume and play / next / previous.
 - **Keep Awake, done carefully.** While locked, for a while, until a time, while an app runs or
   a file downloads. Lid closed on the charger (or on battery) if you turn it on, with Low Power
-  Mode and sleep when the Mac gets hot, and a low-battery stop.
+  Mode (on battery) and sleep when the Mac gets hot, and a low-battery stop.
 - **A privacy cover, if you want.** Blur or black out the screen while locked, so nobody reads
   it while your agents work underneath.
 - **An optional surprise.** Turn on the fake search and someone trying Cmd+Space or the Dock gets
@@ -198,10 +199,11 @@ new password). Lockjaw then keeps it in its own file and never asks again. The i
 - **Right-click** the menu bar icon (or Control-click) to lock at once, or choose **Lock Now**
   from its menu.
 - Or let it lock by itself after the time you set without real keyboard or trackpad use.
-- A band of liquid glass closes in from the screen edges: whatever is on screen shows through
-  it softly blurred, like looking through water, with light catching its edges. The glow at
-  the centre then flies up into a small glowing lock in the top-right corner, which stays
-  there while locked. It ignores clicks and
+- With the default animation (Glass rings; Settings → Look also has Iris, Curtain, Pulse, Fade
+  and None, which skip the flight to the corner), a band of liquid glass closes in from the
+  screen edges: whatever is on screen shows through it softly blurred, like looking through
+  water, with light catching its edges. The glow at the centre then flies up into a small
+  glowing lock in the top-right corner, which stays there while locked. It ignores clicks and
   keys; it is only there so you can see at a glance that the Mac is locked.
 
 ### Pausing auto-lock
@@ -219,13 +221,14 @@ a while, and the Mac may sleep (which stops running jobs). Two ways to change th
 - **While locked:** Settings → Keep Awake → **Keep the Mac awake while locked** (off: the Mac
   follows its own sleep settings), and **Let the display turn off while locked** (off: the
   display stays on too).
-- **Any time, from the menu:** **Keep Awake** ▸ *Indefinitely*, *Minutes* ▸, *Hours* ▸,
-  *Until a Time…*, *Custom…*, *While an App Is Running* ▸ (until that app quits), or *While a
-  File Is Downloading…* (until the file stops changing for 2 minutes or is renamed when done).
-  Its options: *Allow Display Sleep* (off: the display stays on too) and *Stop When Battery Is
-  Below 20%* (on).
-- **Settings → Keep Awake** has all of it in one place: the while-locked switches, letting the
-  display turn off, and stopping on low battery (below 10, 20, 30 or 50%; default 20%). Low
+- **Any time, from the menu or Settings → Keep Awake:** **Keep Awake** ▸ *Indefinitely*,
+  *Minutes* ▸, *Hours* ▸, *Until a Time…*, *Custom…*, *While an App Is Running* ▸ (until that
+  app quits), or *While a File Is Downloading…* (until the file stops changing for 2 minutes or
+  is renamed when done). Its options: *Allow Display Sleep* (off: the display stays on too) and
+  *Stop When Battery Is Below 20%* (on).
+- **Settings → Keep Awake** has all of it in one place: the same status line, Start (any of
+  the menu's choices) and Turn Off, the while-locked switches, letting the display turn off,
+  and stopping on low battery (below 10, 20, 30 or 50%; default 20%). Low
   battery ends a Keep Awake session (one can't start then; Lockjaw says why), and the
   while-locked switch waits until the Mac is on power.
 - **Seeing it:** under the lock line, the menu has a Keep Awake line: what keeps the Mac awake
@@ -270,17 +273,22 @@ stop. **Settings → Lid & Heat** can change that, only if you turn it on:
 3. **Turn the screen fully dark when the lid closes** sets the brightness to 0 while it's shut
    and back when it opens. (macOS has no public way to set brightness; if its private one ever
    fails, a black cover is used instead.)
-4. **Heat:** when the Mac gets hot with the lid shut and Lockjaw keeping it awake, Lockjaw
-   turns on Low Power Mode (for the power source in use, so your own setting for the other one
-   stays). If it's still hot 5 minutes after that (counted from when it was first hot with the
-   lid shut), or very hot at any time, Lockjaw turns sleep back on, and with the lid shut the
-   Mac then sleeps. Hot with the lid open doesn't count. It counts as cooled down only
-   after 3 minutes below hot (very hot counts until then too), so Low Power Mode doesn't flip
-   on and off. With **Slow down when hot** off, there's no Low Power Mode step: it sleeps as
-   soon as it's hot. **Sleep if it stays hot** can only be turned off
-   after a risk warning. macOS still shuts a Mac down by itself at dangerous heat.
+4. **Heat:** when the Mac gets hot with the lid shut, on battery, and Lockjaw keeping it awake,
+   Lockjaw turns on Low Power Mode (for battery only, so your own charger setting stays). It
+   never slows the Mac with the lid open (you're using it) or on the charger. If it's still hot
+   5 minutes after that (counted from when it was first hot with the lid shut; on the charger
+   the same time, without slowing down), or very hot at any time, Lockjaw turns sleep back on,
+   and with the lid shut the Mac then sleeps. Hot with the lid open doesn't count. It counts as
+   cooled down only after 3 minutes below hot (very hot counts until then too), so Low Power
+   Mode doesn't flip on and off. With **Slow down when hot** off, on battery there's no Low
+   Power Mode step: it sleeps as soon as it's hot (on the charger it still waits that time).
+   **Sleep if it stays hot** can only be turned off after a risk warning. **Sleep when hot on
+   the charger too** (on by default) decides the charger case: off, a shut Mac on the charger
+   keeps running at full speed however warm it gets (very hot still sleeps it), for a desk where
+   you close the lid and want full power. macOS still shuts a Mac down by itself at dangerous
+   heat.
 5. **Battery:** on battery it always stops below your low-battery level (Keep Awake page), even
-   with "Stop keeping awake when the battery is low" off.
+   with "Stop when battery is below" off.
 6. **Docked** (lid shut, on an external display and power): macOS keeps the Mac awake by
    itself, and Lockjaw never puts it to sleep or darkens a screen there.
 7. Quitting Lockjaw turns everything back, also when it's stopped with `killall Lockjaw` or
@@ -304,7 +312,8 @@ A closed Mac cools less well: keep it on a hard surface, never in a bag or sleev
 ### Privacy cover
 
 **Settings → Privacy → Cover the screen while locked** blurs (or blacks out) every screen while
-locked, with "Locked · work keeps running" in the middle. Your agents keep running underneath;
+locked, with your own text in the middle ("Locked · work keeps running" unless you change it
+under **Text on the cover**; empty shows none). Your agents keep running underneath;
 the menu bar, Lockjaw's own panels and the Touch ID window stay on top; unlocking removes it.
 The Mac stays signed in, so this is privacy, not your Mac's lock screen. Notification banners
 still appear on top: turn on a Focus (Do Not Disturb) while you're away. Someone watching
@@ -329,7 +338,9 @@ macOS can't set its brightness.
 | Remote desktop and automation input | Trackpad swipes and pinches |
 
 A small lock appears next to the pointer when a click is blocked, so whoever clicks can tell.
-The corner lock glows softly the whole time. In the menu bar icon, a lock drops onto the laptop's screen and its keyboard goes dark; on unlock the lock opens and lifts away.
+The corner lock glows softly the whole time. In the menu bar icon, a lock drops onto the
+laptop's screen and its keyboard goes dark; on unlock the lock opens and lifts away (the default
+"Lock drop"; Settings → Look also has Fade and None).
 
 **Sleep and the macOS lock screen.** Lockjaw stays locked through sleep. If the Mac's own lock
 screen comes up, Lockjaw steps aside so you can log in there as usual (password, Touch ID,
@@ -342,8 +353,9 @@ clicks); once you're back, Lockjaw is still locked until you unlock it.
    type your Mac password instead, and **Cancel** (or **Esc**) closes it; it also closes by
    itself after 30 seconds.
 2. **Type your Lockjaw password**, anywhere. Nothing shows while you type, right or wrong. Typo?
-   Type the whole password again (Delete also works). The corner lock flies to the centre and
-   lands as a water drop, and the glass ripple spreads across the screen.
+   Type the whole password again (Delete also works). With Glass rings, the corner lock flies to
+   the centre and lands as a water drop, and the glass ripple spreads across the screen (the
+   other animations play their own unlock).
    **Or click the invisible spot in the bottom-right corner** of the screen: a glass panel opens
    with Touch ID and a box for your Mac password (next step).
 3. In the same panel, **type your Mac password** and press Return. This is the fallback if you
@@ -375,7 +387,7 @@ A small laptop, drawn in one colour so it fits light and dark menu bars:
 | Outline | Unlocked |
 | Screen lit (filled) | Lockjaw is keeping the Mac awake |
 | Pause bars on the screen | Auto-lock is paused (shown when auto-lock is on) |
-| Lock on the screen, keyboard dark | Locked (the lock drops in when it locks and lifts away when it unlocks; with Reduce Motion on in macOS, it just switches) |
+| Lock on the screen, keyboard dark | Locked (with Lock drop, the lock drops in when it locks and lifts away when it unlocks; with Fade it fades; with None or Reduce Motion on in macOS, it just switches) |
 | "!" on the screen, keyboard dark | Locked, but another app's secure typing hides key presses from Lockjaw |
 
 ## Settings
@@ -393,20 +405,25 @@ the seconds/minutes unit of "Lock after" is a picker).
 | Unlock | Lockjaw password | — | Set or reset (asks for the Mac password or Touch ID first) |
 | Keep Awake | Keep the Mac awake while locked | Off | Off: the Mac follows its own sleep settings |
 | Keep Awake | Let the display turn off while locked | Off | The Mac stays awake, the screen may turn off |
-| Keep Awake | Let the display turn off during Keep Awake | Off | The same as Allow Display Sleep in the menu |
-| Keep Awake | Stop keeping awake when the battery is low | On, below 20% | 10, 20, 30 or 50%; only on battery |
+| Keep Awake | Now: Keep awake … Start / Turn Off | — | The same choices as the menu, with the same status line |
+| Keep Awake | Allow display sleep | Off | The same switch as Allow Display Sleep in the menu |
+| Keep Awake | Stop when battery is below | On, 20% | 10, 20, 30 or 50%; only on battery; the same as in the menu |
 | Lid & Heat | Stay awake with the lid closed, on the charger | Off | Warning first; admin password once (see [Lid closed](#lid-closed-and-heat)) |
 | Lid & Heat | Also on battery | Off | Only with the charger switch on; extra warning; always stops below the low-battery level |
 | Lid & Heat | Turn the screen fully dark when the lid closes | Off | Only with lid-closed mode on; brightness to 0 while the lid is shut, back when it opens |
-| Lid & Heat | Slow down when hot (Low Power Mode) | On | With the lid closed and the Mac hot |
+| Lid & Heat | Slow down when hot, on battery (Low Power Mode) | On | Only with the lid closed, on battery, and the Mac hot |
 | Lid & Heat | Sleep if it stays hot | On | Off only after accepting a risk warning |
+| Lid & Heat | Sleep when hot on the charger too | On | Off: on the charger a shut Mac keeps running when hot (very hot still sleeps it) |
 | Privacy | Cover the screen while locked | Off | Blur over the screen; unlocking removes it |
 | Privacy | Use black instead of blur | Off | A black cover instead |
+| Privacy | Text on the cover | Locked · work keeps running | Your own words, one line, up to 60 characters; empty: no text |
 | Privacy | Then turn the screen fully off after | 5 s | Never, 5, 10, 30 s or 1 min; only with the black cover |
 | Privacy | Fake search while locked | Off | The surprise search and card; off, it doesn't look at your apps at all |
 | Privacy | Text they see | This Mac is locked | The text on the lock card |
 | Privacy | Only show the apps I pick | Off | Tick apps in a searchable list |
 | Privacy | Add a name that isn't installed | none | Extra names for the fake search (up to 20), with or without picking |
+| Look | Lock and unlock | Glass rings | Glass rings, Iris, Curtain, Pulse, Fade or None; Preview plays it (Reduce Motion: a short fade; None: nothing) |
+| Look | Menu bar icon | Lock drop | Lock drop, Fade or None |
 | Look | Show a glowing lock in the top-right corner | On | The corner lock while locked |
 | Look | Show a small lock when someone clicks | On | The sign next to the pointer on a blocked click |
 | Permissions | Accessibility, Input Monitoring | — | Shows whether each is granted, with a button to open System Settings |
@@ -524,7 +541,7 @@ Or skip the release and [build it from source](#from-source): the whole app is i
 | Command | Output |
 |---|---|
 | `./build.sh` | `build/Lockjaw.app` (universal) and `release/Lockjaw-macOS.zip` |
-| `./build.sh --checks` | Runs the logic checks (password matching, input rules, settings migration, animation timing, Keep Awake, lid-closed mode and heat, the system rule, update checks with real swap trials, the black cover's blackout and shared dimming, the Keep Awake menu text, menu bar icon motion, and that only the updater goes online) |
+| `./build.sh --checks` | Runs the logic checks (password matching, input rules, settings migration, animation timing, Keep Awake, lid-closed mode and heat, the system rule, update checks with real swap trials, the black cover's blackout and shared dimming, the Keep Awake menu text and the Settings choices, menu bar icon motion and styles, lock animation styles, the cover text, and that only the updater goes online) |
 | `./build.sh --icon` | Redraws the icon masters in `assets/` from `tools/MakeIcon.swift`, then builds |
 | `./install.sh --source` | Builds and installs |
 
@@ -538,7 +555,8 @@ Sources/Core/       Logic without UI, covered by the checks: password hashing an
                     input rules, idle rules, settings migration, Keep Awake (KeepAwake.swift),
                     lid-closed mode and heat (LidHeat.swift), updates (UpdateRules.swift),
                     black-cover blackout and shared dimming (Blackout.swift),
-                    menu bar icon motion (IconMotion.swift), all timings (Config.swift)
+                    menu bar icon motion (IconMotion.swift), animation styles and cover
+                    text (Animations.swift), all timings (Config.swift)
 Sources/App/        Input blocker, idle watcher, lock controller, Touch ID / Mac password,
                     storage, settings migration from KeyLock, Keep Awake (PowerKeeper.swift),
                     lid-closed mode and heat (LidKeeper.swift), screen brightness for lid

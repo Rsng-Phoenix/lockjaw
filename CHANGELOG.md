@@ -21,21 +21,26 @@ All notable changes to Lockjaw. Dates are in the form YYYY-MM-DD.
   ticks it. Pointing at the menu bar icon shows the same.
 - **Keep the Mac awake while locked** and **Let the display turn off while locked** switches
   (off by default: the Mac follows its own sleep settings).
-- **Settings → Keep Awake** page: those switches, display sleep, and stopping on low battery
-  (10, 20, 30 or 50%).
+- **Settings → Keep Awake** page: start and turn off Keep Awake (the menu's choices and status
+  line), those switches, display sleep, and stopping on low battery (10, 20, 30 or 50%).
 
 - **Lid closed and heat** (Settings → Lid & Heat; the lid switches are off until turned on; the
-  two that keep it awake each show a warning first): stay awake with the lid closed on the charger and, optionally, also on
-  battery; turn the screen dark while the lid is shut. Heat protection is on by default: Low
-  Power Mode and then sleep when a shut Mac gets hot. Low-battery stop. Needs the admin
-  password once for one system rule per account (`/etc/sudoers.d/lockjaw-<account number>`, seven
-  `pmset` commands only), removed when lid-closed mode is turned off or Lockjaw is
-  uninstalled (so `install.sh --uninstall` may now ask for the admin password, to remove it
-  and put sleep and Low Power Mode back). Lockjaw only undoes its own changes, never another app's.
-- **Privacy cover** (Settings → Privacy): blur or black out the screen while locked. With the
-  black cover, the built-in screen turns fully off (brightness 0, pointer too) after 5 seconds
-  without real keyboard or trackpad use (Never, 5, 10, 30 s or 1 min), and shows the cover
-  again on any key, click or scroll (pointer moves too, with Input Monitoring allowed).
+  two that keep it awake each show a warning first): stay awake with the lid closed on the
+  charger and, optionally, also on battery; turn the screen dark while the lid is shut. Heat
+  protection is on by default: Low Power Mode (lid shut, on battery only) and then sleep when a
+  shut Mac stays hot (on the charger too, unless "Sleep when hot on the charger too" is turned
+  off to keep full speed there). Low-battery stop. Needs the admin password once for one system
+  rule per account (`/etc/sudoers.d/lockjaw-<account number>`, seven `pmset` commands only),
+  removed when lid-closed mode is turned off or Lockjaw is uninstalled (so `install.sh
+  --uninstall` may now ask for the admin password, to remove it and put sleep and Low Power Mode
+  back). Lockjaw only undoes its own changes, never another app's.
+- **Animations** (Settings → Look): pick the lock and unlock animation (Glass rings, Iris,
+  Curtain, Pulse, Fade or None, with a Preview) and the menu bar icon's (Lock drop, Fade or None).
+- **Privacy cover** (Settings → Privacy): blur or black out the screen while locked, with your
+  own text on it (or none). With the black cover, the built-in screen turns fully off
+  (brightness 0, pointer too) after 5 seconds without real keyboard or trackpad use (Never, 5,
+  10, 30 s or 1 min), and shows the cover again on any key, click or scroll (pointer moves too,
+  with Input Monitoring allowed).
 - **New icon:** an open MacBook with a gold lock on its screen. The menu bar version is a
   one-colour laptop: its screen lights up while the Mac is kept awake, pause bars show while
   auto-lock is paused and "!" when secure typing hides keys. When it locks, a lock drops onto

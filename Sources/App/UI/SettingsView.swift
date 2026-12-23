@@ -40,16 +40,43 @@ final class SettingsModel: ObservableObject {
         set { UserDefaults.standard.set(newValue.rawValue, forKey: SettingsKeys.lockedAwakeModeWhenOn) }
     }
 
+    /// Keep Awake now: the same lines as the menu, kept current while Settings is open.
+    @Published var awakeLine = ""
+    @Published var awakeDetail: String?
+    @Published var awakeRunning = false
+    @Published var awakeStart: AwakeStartChoice = .indefinitely
+    /// Running apps for "While an app is running" (bundle ID, name), and the one picked.
+    @Published var runningApps: [RunningApp] = []
+    @Published var awakeApp = ""
+    /// The cover text as it's being typed (saved cleaned; the box never holds more than is kept).
+    @Published var coverDraft: String?
+
     /// Called with the new record after a successful save.
     var onPasswordSaved: (PasswordRecord) -> Void = { _ in }
     var onCheckUpdates: () -> Void = {}
+    /// Start Keep Awake (the app: bundle ID for "while an app is running"), or turn it off.
+    var onKeepAwake: (AwakeStartChoice, RunningApp?) -> Void = { _, _ in }
+    var onTurnOffKeepAwake: () -> Void = {}
+    var listRunningApps: () -> [RunningApp] = { [] }
     var lidKeeper: LidKeeper?
     var onLockNow: () -> Void = {}
+    var onPreviewAnimation: () -> Void = {}
     var installedAppNames: () -> [String] = { [] }
 
     init(passwordIsSet: Bool) {
         self.passwordIsSet = passwordIsSet
     }
+
+    /// The App picker's list (kept current every second while it's on screen). Only the user
+    /// picks the app: one that quit leaves "Choose an app", never another app in its place.
+    func refreshRunningApps() {
+        let apps = listRunningApps()
+        if runningApps != apps { runningApps = apps }
+        if !awakeApp.isEmpty, !apps.contains(where: { $0.id == awakeApp }) { awakeApp = "" }
+    }
+
+    /// Whether the App picker is showing (the only time its list needs to be current).
+    var appPickerShown: Bool { page == .keepAwake && awakeStart == .whileApp && !awakeRunning }
 
     func refreshPermissions() {
         accessibilityOK = Permissions.accessibility
@@ -155,7 +182,9 @@ final class SettingsModel: ObservableObject {
                                       : "Stay awake with the lid closed, on the charger?"
         var text = "While \(Config.appName) is keeping your Mac awake (Keep Awake, or \"Keep the Mac awake while locked\"), closing the lid won't put it to sleep, so your agents and jobs keep running. Sleep is fully off then, also when idle.\n\n"
             + "• A closed Mac cools less well. Keep it on a hard surface, never in a bag or sleeve.\n"
-            + "• \(Config.appName) slows it down and then puts it to sleep if it gets too hot (Lid & Heat switches).\n"
+            + (onBattery
+                ? "• \(Config.appName) slows it down (Low Power Mode, on battery) and then puts it to sleep if it stays hot (Lid & Heat switches).\n"
+                : "• If it stays hot, \(Config.appName) can put it to sleep (Lid & Heat: \"Sleep if it stays hot\" and \"Sleep when hot on the charger too\"). On the charger it never slows it down.\n")
         if onBattery {
             text += "• On battery it drains the battery; it always stops below your low-battery level (\(AppSettings.shared.keepAwakeLowBatteryPercent)%).\n"
         }
@@ -247,6 +276,12 @@ final class SettingsModel: ObservableObject {
     }
 }
 
+
+/// An app Keep Awake can wait for.
+struct RunningApp: Hashable, Identifiable {
+    let id: String     // bundle ID
+    let name: String
+}
 
 /// The Settings sidebar: one short page per topic, so every setting is easy to find.
 enum SettingsPage: String, CaseIterable, Identifiable {
@@ -429,6 +464,44 @@ struct SettingsView: View {
 
     private var keepAwakePage: some View {
         Form {
+            Section("Now") {
+                LabeledContent("Status") {
+                    VStack(alignment: .trailing, spacing: 2) {
+                        Text(model.awakeLine)
+                        if let detail = model.awakeDetail {
+                            Text(detail).font(.callout).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                if model.awakeRunning {
+                    HStack {
+                        Spacer()
+                        Button("Turn Off Keep Awake") { model.onTurnOffKeepAwake() }
+                    }
+                } else {
+                    Picker("Keep awake", selection: $model.awakeStart) {
+                        // Grouped as in the menu: indefinitely · minutes · hours · the rest.
+                        ForEach(Array(AwakeStartChoice.groups.enumerated()), id: \.offset) { index, group in
+                            if index > 0 { Divider() }
+                            ForEach(group, id: \.self) { Text($0.title).tag($0) }
+                        }
+                    }
+                    if model.awakeStart == .whileApp {
+                        Picker("App", selection: $model.awakeApp) {
+                            Text(model.runningApps.isEmpty ? "No apps running" : "Choose an app").tag("")
+                            ForEach(model.runningApps) { Text($0.name).tag($0.id) }
+                        }
+                        .onAppear { model.refreshRunningApps() }
+                    }
+                    HStack {
+                        Spacer()
+                        Button("Start Keep Awake") {
+                            model.onKeepAwake(model.awakeStart, model.runningApps.first { $0.id == model.awakeApp })
+                        }
+                        .disabled(model.awakeStart == .whileApp && model.awakeApp.isEmpty)
+                    }
+                }
+            }
             Section("While locked") {
                 Toggle("Keep the Mac awake while locked", isOn: Binding(
                     get: { settings.lockedAwakeMode != .followMac },
@@ -447,19 +520,19 @@ struct SettingsView: View {
                     .disabled(settings.lockedAwakeMode == .followMac)
                 note("Off: the Mac follows its own sleep settings, and running jobs stop if it sleeps.")
             }
-            Section("Keep Awake from the menu") {
-                Toggle("Let the display turn off during Keep Awake", isOn: $settings.keepAwakeAllowDisplaySleep)
-                note("Menu bar icon → Keep Awake: for minutes or hours, until a time, while an app runs, or while a file downloads.")
-            }
-            if PowerKeeper.battery() != nil {
-                Section("Battery") {
-                    Toggle("Stop keeping awake when the battery is low", isOn: $settings.keepAwakeStopOnLowBattery)
-                    Picker("Low means below", selection: $settings.keepAwakeLowBatteryPercent) {
+            Section("Options") {
+                // (Same names as the Keep Awake menu.)
+                Toggle("Allow display sleep", isOn: $settings.keepAwakeAllowDisplaySleep)
+                if PowerKeeper.battery() != nil {
+                    Toggle("Stop when battery is below \(settings.keepAwakeLowBatteryPercent)%", isOn: $settings.keepAwakeStopOnLowBattery)
+                    Picker("Battery level", selection: $settings.keepAwakeLowBatteryPercent) {
                         ForEach(Config.keepAwakeLowBatteryChoices, id: \.self) { Text("\($0)%").tag($0) }
                     }
                     // (Lid-closed mode always uses this level, so it stays settable for it.)
                     .disabled(!settings.keepAwakeStopOnLowBattery && !settings.lidAwakeOnCharger)
-                    note("On battery below that level, Keep Awake ends and the while-locked switch waits until the Mac is on power. Lid-closed mode always stops there.")
+                    note("Also on the menu bar icon → Keep Awake. Lid-closed mode always stops at this battery level.")
+                } else {
+                    note("Also on the menu bar icon → Keep Awake.")
                 }
             }
         }
@@ -483,10 +556,12 @@ struct SettingsView: View {
             }
             .disabled(!LidKeeper.hasLid)
             Section("Heat") {
-                Toggle("Slow down when hot (Low Power Mode)", isOn: $settings.heatSlowDown)
+                Toggle("Slow down when hot, on battery (Low Power Mode)", isOn: $settings.heatSlowDown)
                 Toggle("Sleep if it stays hot", isOn: Binding(
                     get: { settings.heatSleep }, set: { model.setHeatSleep($0) }))
-                note("With the lid closed and the Mac getting hot, \(Config.appName) first turns on Low Power Mode, then puts it to sleep if it is still hot after \(IdleTime.describe(Int(Config.heatSlowDownSeconds))) (with Slow down off, as soon as it's hot). macOS itself always shuts down a Mac at dangerous heat.")
+                Toggle("Sleep when hot on the charger too", isOn: $settings.heatSleepOnCharger)
+                    .disabled(!settings.heatSleep)
+                note("With the lid closed and the Mac getting hot: on battery, \(Config.appName) first turns on Low Power Mode, then puts it to sleep if it is still hot after \(IdleTime.describe(Int(Config.heatSlowDownSeconds))) (with Slow down off, as soon as it's hot). On the charger it never slows the Mac down; it sleeps if it is still hot after \(IdleTime.describe(Int(Config.heatSlowDownSeconds))), and with \"Sleep when hot on the charger too\" off it keeps running at full speed (very hot still sleeps it). That time counts from when it first got hot with the lid shut, also across a switch between charger and battery. macOS itself always shuts down a Mac at dangerous heat.")
             }
             Section("Status") {
                 LabeledContent("System rule", value: model.lidRuleInstalled ? "Installed" : "Not installed")
@@ -512,6 +587,29 @@ struct SettingsView: View {
                 }
                 .disabled(!settings.coverWhileLocked || !settings.coverBlack)
                 note("With the black cover, the built-in screen goes fully dark (not even the pointer shows) when nobody touches the keyboard or trackpad for that long. Touch either to see the cover again (pointer moves need Input Monitoring). An external display keeps the black cover.")
+                LabeledContent("Text on the cover") {
+                    HStack {
+                        TextField("", text: Binding(
+                            get: { model.coverDraft ?? settings.coverText },
+                            set: { typed in
+                                let kept = CoverText.typing(typed)
+                                model.coverDraft = kept
+                                settings.coverText = CoverText.cleaned(kept)
+                            }),
+                                  prompt: Text("No text"))
+                            .labelsHidden()
+                            .frame(maxWidth: 260)
+                            .onSubmit { model.coverDraft = nil }
+                            .onDisappear { model.coverDraft = nil }
+                        Button("Reset") {
+                            model.coverDraft = nil
+                            settings.coverText = Config.coverText
+                        }
+                        .disabled(settings.coverText == Config.coverText)
+                    }
+                }
+                .disabled(!settings.coverWhileLocked)
+                note("Empty: no text. One line, up to \(Config.coverTextMaxLength) characters.")
                 note("Hides what's on screen while your agents keep running underneath. Unlocking removes it. The Mac stays signed in, so this is not a replacement for your Mac's own lock screen; check your company's rules.")
             }
             Section("Fake search") {
@@ -552,6 +650,22 @@ struct SettingsView: View {
 
     private var lookPage: some View {
         Form {
+            Section("Animations") {
+                Picker("Lock and unlock", selection: $settings.lockAnimation) {
+                    ForEach(LockAnimationStyle.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                HStack {
+                    Spacer()
+                    Button("Preview on screen") { model.onPreviewAnimation() }
+                        .disabled(settings.lockAnimation == .none)
+                }
+                Picker("Menu bar icon", selection: $settings.iconAnimation) {
+                    ForEach(IconAnimationStyle.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                    note("Reduce motion is on in macOS: lock and unlock show as a short fade (None stays instant), and the menu bar icon changes at once.")
+                }
+            }
             Section("While locked") {
                 Toggle("Show a glowing lock in the top-right corner", isOn: $settings.showCornerLock)
                 Toggle("Show a small lock when someone clicks", isOn: $settings.showClickSign)

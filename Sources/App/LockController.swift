@@ -540,6 +540,25 @@ final class LockController: InputBlockerDelegate {
         cornerLock.hide()
     }
 
+    /// Settings → Look → Preview: the lock animation, a short pause, then the unlock one.
+    /// Nothing is locked or blocked.
+    func previewAnimation() {
+        guard state == .unlocked, !isPreviewing else { return }
+        let session = lockSession
+        // (Pressed again meanwhile: only the newest one plays its unlock.)
+        animationPreviewToken += 1
+        let token = animationPreviewToken
+        overlay.playLock(toward: nil) { [weak self] in
+            DispatchQueue.main.asyncAfter(deadline: .now() + Config.animationPreviewPauseSeconds) {
+                guard let self, self.state == .unlocked, self.lockSession == session,
+                      self.animationPreviewToken == token else { return }
+                self.overlay.playUnlock(from: nil)
+            }
+        }
+    }
+
+    private var animationPreviewToken = 0
+
     func preview() {
         guard state == .unlocked else { return }
         if AppSettings.shared.surpriseEnabled { appCatalog.loadIfNeeded() }

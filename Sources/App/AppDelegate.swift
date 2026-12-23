@@ -89,6 +89,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                                                  keyEquivalent: "")
     /// Scans the installed apps the first time the fake search is on (it starts off).
     private var surpriseObserver: AnyCancellable?
+    private var keepAwakeOptionsObserver: AnyCancellable?
     private var howToWindow: NSWindow?
     /// First start without a password: show the guide once Settings is closed.
     private var howToAfterSettings = false
@@ -148,9 +149,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         settingsModel.onPasswordSaved = { [weak self] record in self?.lockController.record = record }
         settingsModel.onLockNow = { [weak self] in self?.lockNow(fromIdle: false) }
+        settingsModel.onPreviewAnimation = { [weak self] in self?.lockController.previewAnimation() }
         settingsModel.installedAppNames = { [weak self] in self?.lockController.appCatalog.installedNames ?? [] }
         settingsModel.lidKeeper = lidKeeper
         settingsModel.onCheckUpdates = { [weak self] in self?.openUpdates() }
+        settingsModel.onKeepAwake = { [weak self] choice, app in
+            // (After the click has finished, as the menu's dialog actions do.)
+            DispatchQueue.main.async { self?.keepAwakeFromSettings(choice, app: app) }
+        }
+        settingsModel.onTurnOffKeepAwake = { [weak self] in self?.turnOffKeepAwake() }
+        settingsModel.listRunningApps = { [weak self] in
+            let apps = self?.runningApps() ?? []
+            // (Two different apps with one name: the ID tells them apart; the menu has icons.)
+            let names = apps.map(\.name)
+            return apps.map { app in
+                RunningApp(id: app.id, name: names.filter { $0 == app.name }.count > 1 ? "\(app.name) (\(app.id))" : app.name)
+            }
+        }
+        // Settings' Keep Awake switches take effect at once, as the menu's do.
+        keepAwakeOptionsObserver = settings.$keepAwakeAllowDisplaySleep.map { _ in () }
+            .merge(with: settings.$keepAwakeStopOnLowBattery.map { _ in () })
+            .dropFirst(2)
+            .sink { [weak self] in self?.refreshIconAfterMenu() }
 
         idleWatcher.idleLimit = { [weak self] in
             // Not while Apple's Touch ID / password panel is open: locking would leave it on
@@ -377,6 +397,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             howToItem.isEnabled = lockController.state == .unlocked
             updateItem.isEnabled = lockController.state == .unlocked
         }
+        if settingsWindow?.isVisible == true {
+            if settingsModel.awakeLine != awake.main { settingsModel.awakeLine = awake.main }
+            if settingsModel.awakeDetail != awake.detail { settingsModel.awakeDetail = awake.detail }
+            if settingsModel.awakeRunning != keepAwakeOn { settingsModel.awakeRunning = keepAwakeOn }
+            if settingsModel.appPickerShown { settingsModel.refreshRunningApps() }
+        }
         let tip = "\(Config.appName): \(lock)\n\(awake.main)\(awake.detail.map { "\n\($0)" } ?? "")\nClick for the menu, right-click to lock now"
         if statusItem?.button?.toolTip != tip { statusItem?.button?.toolTip = tip }
     }
@@ -438,7 +464,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             shownLocked = locked
             // A motion already playing is always turned around (even if Reduce Motion came on
             // meanwhile), so it never plays the wrong way.
-            if iconTimer != nil || !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            // ("None" switches at once, like Reduce Motion.)
+            if iconTimer != nil || (!NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+                                    && settings.iconAnimation != .none) {
                 animateIcon(locking: locked)
                 return
             }
@@ -464,7 +492,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Locking drops the lock onto the screen (it squashes, clicks shut and the keyboard goes
     /// dark); unlocking opens it and lifts it away. IconAnimator turns a running motion around.
     private func animateIcon(locking: Bool) {
-        iconAnimator.start(locking: locking)
+        iconAnimator.start(locking: locking, style: settings.iconAnimation)
         guard iconTimer == nil else { return }
         // The first frame counts as one frame (work done right after locking mustn't skip the
         // start), and time is measured on the uptime clock (a clock change can't skew it).
@@ -593,7 +621,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard batteryTooLowNow else { return true }
         let alert = NSAlert()
         alert.messageText = "Keep Awake not started"
-        alert.informativeText = "The battery is below \(settings.keepAwakeLowBatteryPercent)%. Plug in the charger, or turn off \"Stop When Battery Is Below \(settings.keepAwakeLowBatteryPercent)%\" in the Keep Awake menu."
+        alert.informativeText = "The battery is below \(settings.keepAwakeLowBatteryPercent)%. Plug in the charger, or turn off \"Stop When Battery Is Below \(settings.keepAwakeLowBatteryPercent)%\" in the Keep Awake menu or Settings → Keep Awake."
         runDialog(alert)
         return false
     }
@@ -752,21 +780,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return item
     }
 
-    /// The apps running now (those with a Dock icon), by name.
-    private func fillRunningAppsMenu() {
-        runningAppsMenu.removeAllItems()
-        let apps = NSWorkspace.shared.runningApplications
+    /// The apps running now (those with a Dock icon), by name, each once (two copies of one
+    /// app share its ID). The icon is read only for the menu.
+    private func runningApps() -> [(id: String, name: String, app: NSRunningApplication)] {
+        var seen = Set<String>()
+        return NSWorkspace.shared.runningApplications
             .filter { $0.activationPolicy == .regular && $0.bundleIdentifier != Config.bundleID }
-            .compactMap { app -> (id: String, name: String, icon: NSImage?)? in
-                guard let id = app.bundleIdentifier else { return nil }
-                return (id, app.localizedName ?? id, app.icon)
+            .compactMap { app -> (id: String, name: String, app: NSRunningApplication)? in
+                guard let id = app.bundleIdentifier, seen.insert(id).inserted else { return nil }
+                return (id, app.localizedName ?? id, app)
             }
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    private func fillRunningAppsMenu() {
+        runningAppsMenu.removeAllItems()
+        let apps = runningApps()
         for app in apps {
             let item = menuItem(app.name, #selector(keepAwakeWhileApp(_:)))
             item.representedObject = [app.id, app.name]
             if case .whileAppRunning(let running, _) = awakeSession, running == app.id { item.state = .on }
-            item.image = app.icon.map { icon in
+            item.image = app.app.icon.map { icon in
                 let small = icon.copy() as? NSImage ?? icon
                 small.size = NSSize(width: Config.menuAppIconSize, height: Config.menuAppIconSize)
                 return small
@@ -793,8 +827,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func keepAwakeWhileAppNow(_ sender: NSMenuItem) {
         guard lockController.state == .unlocked else { return }
         guard let pair = sender.representedObject as? [String], pair.count == 2 else { return }
-        startKeepAwake(.whileAppRunning(bundleID: pair[0], name: pair[1]), choice: .whileApp,
-                       logText: "while-app=\(pair[0])")
+        keepAwakeWhileApp(id: pair[0], name: pair[1])
+    }
+
+    private func keepAwakeWhileApp(id: String, name: String) {
+        startKeepAwake(.whileAppRunning(bundleID: id, name: name), choice: .whileApp, logText: "while-app=\(id)")
+    }
+
+    /// Settings' "Start Keep Awake": the same paths as the menu's items.
+    private func keepAwakeFromSettings(_ choice: AwakeStartChoice, app: RunningApp?) {
+        guard lockController.state == .unlocked else { return }
+        switch choice {
+        case .indefinitely: keepAwakeIndefinitelyNow()
+        case .length(let minutes): keepAwake(minutes: minutes, choice: .length(minutes: minutes))
+        case .untilTime: keepAwakeUntilTimeNow()
+        case .custom: keepAwakeCustomNow()
+        case .whileApp:
+            // (The list may be a second old: an app that quit since isn't waited for.)
+            guard let app, runningApps().contains(where: { $0.id == app.id }) else {
+                settingsModel.refreshRunningApps()
+                let alert = NSAlert()
+                alert.messageText = "Keep Awake not started"
+                alert.informativeText = "\(app?.name ?? "That app") isn't running any more. Pick an app that is."
+                runDialog(alert)
+                return
+            }
+            keepAwakeWhileApp(id: app.id, name: app.name)
+        case .whileDownloading: keepAwakeWhileDownloadingNow()
+        }
     }
 
     private func keepAwakeUntilTimeNow() {
@@ -897,14 +957,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         refreshIconAfterMenu()
     }
 
+    // (keepAwakeOptionsObserver refreshes after either change, from here or from Settings.)
     @objc private func toggleAllowDisplaySleep() {
         settings.keepAwakeAllowDisplaySleep.toggle()
-        refreshIconAfterMenu()
     }
 
     @objc private func toggleStopOnLowBattery() {
         settings.keepAwakeStopOnLowBattery.toggle()
-        refreshIconAfterMenu()
     }
 
     /// After a menu action: the refresh can run pmset (lid-closed mode) for seconds, so it
@@ -949,6 +1008,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         NSApp.activate(ignoringOtherApps: true)
         settingsWindow?.makeKeyAndOrderFront(nil)
+        settingsModel.refreshRunningApps()
+        showStatusLines()   // (Keep Awake's status shows at once, not a second later.)
     }
 
     // MARK: How to use, updates

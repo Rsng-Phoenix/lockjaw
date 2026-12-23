@@ -133,7 +133,7 @@ final class LidKeeper {
             KeepAwakeRules.batteryTooLow(onBattery: $0.onBattery, percent: $0.percent, threshold: lowBatteryPercent)
         } ?? Self.hasLid
         let tooHot = LidRules.tooHot(heat: level, tracker: heat, now: now, switches: switches,
-                                     slowDownSeconds: Config.heatSlowDownSeconds)
+                                     slowDownSeconds: Config.heatSlowDownSeconds, onBattery: onBattery)
         let ruleInstalled = Self.isRuleInstalled
         let wanted = ruleInstalled && LidRules.keepAwakeWithLidClosed(
             keepingAwake: keepingAwake, onCharger: !onBattery, batteryLow: batteryLow,
@@ -184,12 +184,13 @@ final class LidKeeper {
             batteryLow: batteryLow, tooHot: tooHot, switches: switches, sleepIsOff: Self.sleepIsOff,
             docked: !Self.lidCausesSleep)
         let shutByLockjaw = Self.isLidClosed && sleepDisabled && Self.lidCausesSleep   // (read fresh: pmset may have taken seconds)
-        let lowPower = LidRules.wantsLowPower(keepingAwakeShut: shutByLockjaw, tracker: heat, switches: switches)
+        let lowPower = LidRules.wantsLowPower(keepingAwakeShut: shutByLockjaw, onBattery: onBattery,
+                                              tracker: heat, switches: switches)
         let source: PowerSource = onBattery ? .battery : .charger
         // (Low Power Mode also waits while a stopped command of its own may still land.)
         if !stillRunning(Self.isLowPower) {
             if lowPower, let current = lowPowerSource, current != source {
-                restoreLowPower()   // the charger was plugged in or out: set it for the new source
+                restoreLowPower()   // one for the other source (an older version's charger one): put it back first
             }
             if lowPower, lowPowerSource == nil, !ProcessInfo.processInfo.isLowPowerModeEnabled,
                mayRun(.lowPower(source, true)) {

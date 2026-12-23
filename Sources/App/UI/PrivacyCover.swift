@@ -126,7 +126,9 @@ final class PrivacyCover {
     }
 
     private func addLabel(to view: NSView) {
-        let label = NSTextField(labelWithString: Config.coverText)
+        // The owner's words (Settings → Privacy); none when they emptied the box.
+        guard let text = CoverText.shown(AppSettings.shared.coverText) else { return }
+        let label = NSTextField(labelWithString: text)
         label.font = .systemFont(ofSize: Config.coverTextSize, weight: .medium)
         label.textColor = NSColor.white.withAlphaComponent(Config.coverTextAlpha)
         label.sizeToFit()

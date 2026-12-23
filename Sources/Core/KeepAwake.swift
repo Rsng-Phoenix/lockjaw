@@ -55,6 +55,38 @@ enum AwakeChoice: Equatable {
     case whileDownloading
 }
 
+/// What Settings' "Keep awake" picker offers: the menu's choices, in the menu's order.
+enum AwakeStartChoice: Hashable {
+    case indefinitely
+    case length(minutes: Int)
+    case untilTime
+    case custom
+    case whileApp
+    case whileDownloading
+
+    /// In groups, as the menu shows them: indefinitely · minutes · hours · the rest.
+    static var groups: [[AwakeStartChoice]] {
+        [[.indefinitely],
+         Config.keepAwakeMinuteChoices.map { .length(minutes: $0) },
+         Config.keepAwakeHourChoices.map { .length(minutes: $0 * 60) },
+         [.untilTime, .custom, .whileApp, .whileDownloading]]
+    }
+
+    static var all: [AwakeStartChoice] { groups.flatMap { $0 } }
+
+    /// The picker's words ("For 30 minutes", "Until a time…").
+    var title: String {
+        switch self {
+        case .indefinitely: return "Indefinitely"
+        case .length(let minutes): return "For \(AwakeText.length(minutes: minutes))"
+        case .untilTime: return "Until a time…"
+        case .custom: return "Custom…"
+        case .whileApp: return "While an app is running"
+        case .whileDownloading: return "While a file is downloading…"
+        }
+    }
+}
+
 /// Keep Awake in words, for the menu. `clock` writes a time of day ("9:30 PM").
 enum AwakeText {
     /// "45 min", "1 h", "2 h 30 min".

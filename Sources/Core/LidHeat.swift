@@ -22,6 +22,9 @@ struct LidSwitches: Equatable {
     var stayAwakeOnBattery = false
     var slowDownWhenHot = true
     var sleepWhenHot = true
+    /// Also on the charger (on by default). Off: on the charger a shut Mac keeps running at
+    /// full speed however warm it gets, short of very hot (the owner's choice).
+    var sleepWhenHotOnCharger = true
 
     /// The settings' defaults: lid-closed mode off, heat protection on.
     static let defaults = LidSwitches()
@@ -67,7 +70,8 @@ enum PmsetCommand: Equatable {
 /// a while, so Low Power Mode doesn't flip on and off and the sleep timer can't be dodged.
 /// Once it has been critical, it stays "too hot" until it has cooled down too. The slow-down
 /// time counts from when the Mac was first hot with the lid shut by Lockjaw (`shutHotSince`),
-/// so Low Power Mode always gets its chance before a sleep.
+/// so Low Power Mode (on battery) gets the rest of that time before a sleep; on the charger it's
+/// the same short grace (with "sleep when hot on the charger too" on), without slowing the Mac.
 struct HeatTracker: Equatable {
     private(set) var hotSince: Date?
     private(set) var shutHotSince: Date?
@@ -139,14 +143,19 @@ enum SleepAction: Equatable {
 enum LidRules {
     /// Whether the Mac is too hot to keep awake with the lid closed. Critical always is (until
     /// cooled down). Hot with the lid shut is too hot at once without "slow down", or after
-    /// `slowDownSeconds` with it (Low Power Mode gets that long to cool it); with the lid open
+    /// `slowDownSeconds` with it (on battery Low Power Mode gets that long to cool it; on the
+    /// charger it's a grace without slowing down); with the lid open
     /// it isn't (nothing is cooled less). With "sleep when hot" off, never.
+    /// On the charger: only with "also on the charger" on, and always after the same grace
+    /// (nothing slows the Mac there, so the slow-down switch doesn't shorten it). Very hot
+    /// always counts.
     static func tooHot(heat: HeatLevel, tracker: HeatTracker, now: Date, switches: LidSwitches,
-                       slowDownSeconds: TimeInterval) -> Bool {
+                       slowDownSeconds: TimeInterval, onBattery: Bool) -> Bool {
         guard switches.sleepWhenHot else { return false }
         if heat == .critical || tracker.wasCritical { return true }
+        if !onBattery && !switches.sleepWhenHotOnCharger { return false }
         guard let shutHotSince = tracker.shutHotSince else { return false }
-        guard switches.slowDownWhenHot else { return true }
+        guard switches.slowDownWhenHot || !onBattery else { return true }
         return now.timeIntervalSince(shutHotSince) >= slowDownSeconds
     }
 
@@ -178,10 +187,12 @@ enum LidRules {
         return .sleepsNotSwitchedYet
     }
 
-    /// Whether to turn Low Power Mode on: only while the lid is shut and it's Lockjaw that
-    /// keeps the Mac awake (not with the lid open, nor when docked to a display).
-    static func wantsLowPower(keepingAwakeShut: Bool, tracker: HeatTracker, switches: LidSwitches) -> Bool {
-        keepingAwakeShut && switches.slowDownWhenHot && tracker.isHot
+    /// Whether to turn Low Power Mode on: only on battery, while the lid is shut and it's
+    /// Lockjaw that keeps the Mac awake. Never with the lid open (someone is using it), on the
+    /// charger (full speed is fine there), nor when docked to a display.
+    static func wantsLowPower(keepingAwakeShut: Bool, onBattery: Bool, tracker: HeatTracker,
+                              switches: LidSwitches) -> Bool {
+        keepingAwakeShut && onBattery && switches.slowDownWhenHot && tracker.isHot
     }
 
     /// Docked: on power with an external display on, where macOS keeps a shut Mac awake itself.

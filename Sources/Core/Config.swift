@@ -204,6 +204,18 @@ enum Config {
     static let coverFadeSeconds: TimeInterval = 0.35
     static let coverDimAlpha: CGFloat = 0.35
     static let coverText = "Locked · work keeps running"
+    /// The owner's own cover text: one line, at most this many characters.
+    static let coverTextMaxLength = 60
+    /// Animations (Settings → Look): today's look by default.
+    static let defaultLockAnimation = LockAnimationStyle.glassRings
+    static let defaultIconAnimation = IconAnimationStyle.lockDrop
+    /// Iris, Curtain and Pulse: how long each runs (lock and unlock alike).
+    static let simpleAnimationSeconds = 0.9
+    /// Pulse: the centre glow's share of that time, and when the ring sets off (share).
+    static let pulseGlowShare = 0.5
+    static let pulseRingStartShare = 0.1
+    /// Settings' Preview: the pause between the lock and the unlock animation.
+    static let animationPreviewPauseSeconds = 0.6
     static let coverTextSize: CGFloat = 15
     static let coverTextAlpha: CGFloat = 0.7
     /// The Settings window: its width, and its tallest height. On a shorter screen it is

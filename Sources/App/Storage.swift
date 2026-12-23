@@ -160,11 +160,24 @@ final class AppSettings: ObservableObject {
     @Published var heatSleep: Bool {
         didSet { UserDefaults.standard.set(heatSleep, forKey: Key.heatSleep) }
     }
+    @Published var heatSleepOnCharger: Bool {
+        didSet { UserDefaults.standard.set(heatSleepOnCharger, forKey: Key.heatSleepOnCharger) }
+    }
     @Published var coverWhileLocked: Bool {
         didSet { UserDefaults.standard.set(coverWhileLocked, forKey: Key.coverWhileLocked) }
     }
     @Published var coverBlack: Bool {
         didSet { UserDefaults.standard.set(coverBlack, forKey: Key.coverBlack) }
+    }
+    /// The words on the cover (empty: none).
+    @Published var coverText: String {
+        didSet { UserDefaults.standard.set(coverText, forKey: Key.coverText) }
+    }
+    @Published var lockAnimation: LockAnimationStyle {
+        didSet { UserDefaults.standard.set(lockAnimation.rawValue, forKey: Key.lockAnimation) }
+    }
+    @Published var iconAnimation: IconAnimationStyle {
+        didSet { UserDefaults.standard.set(iconAnimation.rawValue, forKey: Key.iconAnimation) }
     }
     /// Black cover: seconds without real input before the screen turns fully off (0 = never).
     @Published var blackoutDelaySeconds: Int {
@@ -173,7 +186,8 @@ final class AppSettings: ObservableObject {
 
     var lidSwitches: LidSwitches {
         LidSwitches(stayAwakeOnCharger: lidAwakeOnCharger, stayAwakeOnBattery: lidAwakeOnBattery,
-                    slowDownWhenHot: heatSlowDown, sleepWhenHot: heatSleep)
+                    slowDownWhenHot: heatSlowDown, sleepWhenHot: heatSleep,
+                    sleepWhenHotOnCharger: heatSleepOnCharger)
     }
 
     private init() {
@@ -193,6 +207,7 @@ final class AppSettings: ObservableObject {
                                      Key.lidDimScreen: Config.defaultLidDimScreen,
                                      Key.heatSlowDown: LidSwitches.defaults.slowDownWhenHot,
                                      Key.heatSleep: LidSwitches.defaults.sleepWhenHot,
+                                     Key.heatSleepOnCharger: LidSwitches.defaults.sleepWhenHotOnCharger,
                                      Key.coverWhileLocked: Config.defaultCoverWhileLocked,
                                      Key.coverBlack: Config.defaultCoverBlack,
                                      Key.keepAwakeAllowDisplaySleep: Config.defaultKeepAwakeAllowDisplaySleep])
@@ -221,8 +236,12 @@ final class AppSettings: ObservableObject {
         lidDimScreen = defaults.bool(forKey: Key.lidDimScreen)
         heatSlowDown = defaults.bool(forKey: Key.heatSlowDown)
         heatSleep = defaults.bool(forKey: Key.heatSleep)
+        heatSleepOnCharger = defaults.bool(forKey: Key.heatSleepOnCharger)
         coverWhileLocked = defaults.bool(forKey: Key.coverWhileLocked)
         coverBlack = defaults.bool(forKey: Key.coverBlack)
+        coverText = CoverText.cleaned(defaults.string(forKey: Key.coverText) ?? Config.coverText)
+        lockAnimation = LockAnimationStyle.stored(defaults.string(forKey: Key.lockAnimation))
+        iconAnimation = IconAnimationStyle.stored(defaults.string(forKey: Key.iconAnimation))
         blackoutDelaySeconds = BlackoutRules.delay(stored: defaults.object(forKey: Key.blackoutDelaySeconds) as? Int)
         let percent = defaults.integer(forKey: Key.keepAwakeLowBatteryPercent)
         keepAwakeLowBatteryPercent = Config.keepAwakeLowBatteryChoices.contains(percent)

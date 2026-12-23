@@ -355,7 +355,9 @@ check("quitting's time budget is every counted pmset step at its longest, plus e
         + Config.lidStragglerAllowanceSeconds
       && Config.lidStragglerAllowanceSeconds > 0 && Config.lidCommandTimeout > 0)
 do {
-    let readmeText = (try? String(contentsOfFile: "README.md", encoding: .utf8)) ?? ""
+    // (Line breaks and indents count as one space, so re-wrapping the README can't break it.)
+    let readmeText = ((try? String(contentsOfFile: "README.md", encoding: .utf8)) ?? "")
+        .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
     check("heat timings are the ones the README gives",
           readmeText.contains("still hot \(Int(Config.heatSlowDownSeconds / 60)) minutes after that")
           && readmeText.contains("after \(Int(Config.heatCoolDownSeconds / 60)) minutes below hot")
@@ -539,6 +541,16 @@ check("awake: the menu's line says what keeps the Mac awake and for how long",
         == "Keeping awake while Safari runs"
       && AwakeText.sessionLine(.whileDownloading(path: "/x/big.zip"), now: nine, clock: clock)
         == "Keeping awake while big.zip downloads")
+do {
+    let starts = AwakeStartChoice.all
+    let menuOrder: [AwakeStartChoice] = [.indefinitely]
+        + Config.keepAwakeMinuteChoices.map { .length(minutes: $0) }
+        + Config.keepAwakeHourChoices.map { .length(minutes: $0 * 60) }
+        + [.untilTime, .custom, .whileApp, .whileDownloading]
+    check("Settings offers the Keep Awake menu's choices, in its order, each named once",
+          starts == menuOrder && Set(starts.map(\.title)).count == starts.count
+          && AwakeStartChoice.length(minutes: 120).title == "For \(AwakeText.length(minutes: 120))")
+}
 check("awake: lengths read in minutes, then hours", AwakeText.length(minutes: 45) == "45 min"
       && AwakeText.length(minutes: 60) == "1 h" && AwakeText.length(minutes: 150) == "2 h 30 min")
 check("awake: time left reads in whole minutes, rounded up",
@@ -599,43 +611,62 @@ func tracker(_ steps: [(HeatLevel, TimeInterval)], shut: Bool = true) -> HeatTra
 }
 let hotNow = tracker([(.serious, 0)])
 check("heat: critical is always too hot (with sleep-when-hot on)",
-      LidRules.tooHot(heat: .critical, tracker: HeatTracker(), now: hotStart, switches: lidOn, slowDownSeconds: 300))
+      LidRules.tooHot(heat: .critical, tracker: HeatTracker(), now: hotStart, switches: lidOn, slowDownSeconds: 300, onBattery: true))
 check("heat: serious waits for Low Power Mode to cool it first",
-      !LidRules.tooHot(heat: .serious, tracker: hotNow, now: hotStart.addingTimeInterval(299), switches: lidOn, slowDownSeconds: 300)
-      && LidRules.tooHot(heat: .serious, tracker: hotNow, now: hotStart.addingTimeInterval(300), switches: lidOn, slowDownSeconds: 300))
+      !LidRules.tooHot(heat: .serious, tracker: hotNow, now: hotStart.addingTimeInterval(299), switches: lidOn, slowDownSeconds: 300, onBattery: true)
+      && LidRules.tooHot(heat: .serious, tracker: hotNow, now: hotStart.addingTimeInterval(300), switches: lidOn, slowDownSeconds: 300, onBattery: true))
 check("heat: serious without slow-down sleeps at once",
       LidRules.tooHot(heat: .serious, tracker: hotNow, now: hotStart,
-                      switches: LidSwitches(stayAwakeOnCharger: true, slowDownWhenHot: false, sleepWhenHot: true), slowDownSeconds: 300))
+                      switches: LidSwitches(stayAwakeOnCharger: true, slowDownWhenHot: false, sleepWhenHot: true), slowDownSeconds: 300, onBattery: true))
 check("heat: risk accepted (sleep-when-hot off) never sleeps",
       !LidRules.tooHot(heat: .critical, tracker: hotNow, now: hotStart,
-                       switches: LidSwitches(stayAwakeOnCharger: true, slowDownWhenHot: true, sleepWhenHot: false), slowDownSeconds: 300))
+                       switches: LidSwitches(stayAwakeOnCharger: true, slowDownWhenHot: true, sleepWhenHot: false), slowDownSeconds: 300, onBattery: true))
+check("heat on the charger: the same grace before a sleep, whatever the slow-down switch says",
+      !LidRules.tooHot(heat: .serious, tracker: hotNow, now: hotStart.addingTimeInterval(299),
+                       switches: LidSwitches(stayAwakeOnCharger: true, slowDownWhenHot: false), slowDownSeconds: 300, onBattery: false)
+      && LidRules.tooHot(heat: .serious, tracker: hotNow, now: hotStart.addingTimeInterval(300),
+                         switches: lidOn, slowDownSeconds: 300, onBattery: false))
+check("heat on the charger with \"also on the charger\" off: keeps running when hot, but very hot still sleeps it",
+      !LidRules.tooHot(heat: .serious, tracker: hotNow, now: hotStart.addingTimeInterval(3600),
+                       switches: LidSwitches(stayAwakeOnCharger: true, sleepWhenHotOnCharger: false),
+                       slowDownSeconds: 300, onBattery: false)
+      && LidRules.tooHot(heat: .critical, tracker: hotNow, now: hotStart,
+                         switches: LidSwitches(stayAwakeOnCharger: true, sleepWhenHotOnCharger: false),
+                         slowDownSeconds: 300, onBattery: false)
+      && LidRules.tooHot(heat: .serious, tracker: hotNow, now: hotStart.addingTimeInterval(300),
+                         switches: LidSwitches(stayAwakeOnCharger: true, sleepWhenHotOnCharger: false),
+                         slowDownSeconds: 300, onBattery: true)
+      && LidRules.tooHot(heat: .serious, tracker: tracker([(.critical, 0), (.serious, 5)]), now: hotStart.addingTimeInterval(5),
+                         switches: LidSwitches(stayAwakeOnCharger: true, sleepWhenHotOnCharger: false),
+                         slowDownSeconds: 300, onBattery: false)
+      && LidSwitches.defaults.sleepWhenHotOnCharger)
 check("heat: normal and fair are fine", !LidRules.tooHot(heat: .fair, tracker: HeatTracker(), now: hotStart,
-                                                          switches: lidOn, slowDownSeconds: 300))
+                                                          switches: lidOn, slowDownSeconds: 300, onBattery: true))
 let flapping = tracker([(.serious, 0), (.fair, 60), (.serious, 90), (.fair, 150), (.serious, 200)])
 check("heat: hot with the lid open is never too hot; the timer starts when it shuts",
       !LidRules.tooHot(heat: .serious, tracker: tracker([(.serious, 0)], shut: false), now: hotStart.addingTimeInterval(900),
-                       switches: lidOn, slowDownSeconds: 300)
+                       switches: lidOn, slowDownSeconds: 300, onBattery: true)
       && {
           var heat = tracker([(.serious, 0)], shut: false)
           heat.note(.serious, shut: true, now: hotStart.addingTimeInterval(360), coolDownSeconds: 180)
-          return !LidRules.tooHot(heat: .serious, tracker: heat, now: hotStart.addingTimeInterval(659), switches: lidOn, slowDownSeconds: 300)
-              && LidRules.tooHot(heat: .serious, tracker: heat, now: hotStart.addingTimeInterval(660), switches: lidOn, slowDownSeconds: 300)
+          return !LidRules.tooHot(heat: .serious, tracker: heat, now: hotStart.addingTimeInterval(659), switches: lidOn, slowDownSeconds: 300, onBattery: true)
+              && LidRules.tooHot(heat: .serious, tracker: heat, now: hotStart.addingTimeInterval(660), switches: lidOn, slowDownSeconds: 300, onBattery: true)
       }())
 check("heat: cooling for a moment doesn't restart the sleep timer",
       flapping.hotSince == hotStart
-      && LidRules.tooHot(heat: .serious, tracker: flapping, now: hotStart.addingTimeInterval(300), switches: lidOn, slowDownSeconds: 300))
+      && LidRules.tooHot(heat: .serious, tracker: flapping, now: hotStart.addingTimeInterval(300), switches: lidOn, slowDownSeconds: 300, onBattery: true))
 check("heat: still hot until cooled for the whole cool-down",
       tracker([(.serious, 0), (.fair, 10), (.normal, 189)]).isHot && !tracker([(.serious, 0), (.fair, 10), (.normal, 190)]).isHot)
 let hotAgain = tracker([(.serious, 0), (.fair, 10), (.normal, 190), (.serious, 400)])
 check("heat: once cooled down, a new hot spell starts a new sleep timer",
       hotAgain.shutHotSince == hotStart.addingTimeInterval(400)
-      && !LidRules.tooHot(heat: .serious, tracker: hotAgain, now: hotStart.addingTimeInterval(699), switches: lidOn, slowDownSeconds: 300)
-      && LidRules.tooHot(heat: .serious, tracker: hotAgain, now: hotStart.addingTimeInterval(700), switches: lidOn, slowDownSeconds: 300))
+      && !LidRules.tooHot(heat: .serious, tracker: hotAgain, now: hotStart.addingTimeInterval(699), switches: lidOn, slowDownSeconds: 300, onBattery: true)
+      && LidRules.tooHot(heat: .serious, tracker: hotAgain, now: hotStart.addingTimeInterval(700), switches: lidOn, slowDownSeconds: 300, onBattery: true))
 check("heat: hot again in the middle of a cool-down starts the cool-down over",
       tracker([(.serious, 0), (.fair, 10), (.serious, 100), (.fair, 195)]).isHot)
 check("heat: after a heat sleep, lid mode waits for the cool-down",
       LidRules.tooHot(heat: .fair, tracker: tracker([(.serious, 0), (.fair, 400)]), now: hotStart.addingTimeInterval(400),
-                      switches: lidOn, slowDownSeconds: 300))
+                      switches: lidOn, slowDownSeconds: 300, onBattery: true))
 check("lid: each closed-lid state has its own menu text (none when lid mode isn't in use)",
       ClosedLidStatus.notInUse.menuText == nil
       && ClosedLidStatus.staysAwake.menuText == "Lid closed: Mac stays awake"
@@ -682,12 +713,14 @@ check("lid: the menu's closed-lid line says what macOS really has, then why it w
                                   tooHot: false,
                                   switches: LidSwitches(stayAwakeOnCharger: true, stayAwakeOnBattery: true),
                                   sleepIsOff: false, docked: false) == .sleepsBatteryLow)
-check("heat: Low Power Mode only while shut by Lockjaw, hot, with the switch",
-      LidRules.wantsLowPower(keepingAwakeShut: true, tracker: hotNow, switches: lidOn)
-      && !LidRules.wantsLowPower(keepingAwakeShut: false, tracker: hotNow, switches: lidOn)
-      && !LidRules.wantsLowPower(keepingAwakeShut: true, tracker: HeatTracker(), switches: lidOn)
-      && !LidRules.wantsLowPower(keepingAwakeShut: true, tracker: hotNow,
+check("heat: Low Power Mode only on battery, while shut by Lockjaw, hot, with the switch",
+      LidRules.wantsLowPower(keepingAwakeShut: true, onBattery: true, tracker: hotNow, switches: lidOn)
+      && !LidRules.wantsLowPower(keepingAwakeShut: false, onBattery: true, tracker: hotNow, switches: lidOn)
+      && !LidRules.wantsLowPower(keepingAwakeShut: true, onBattery: true, tracker: HeatTracker(), switches: lidOn)
+      && !LidRules.wantsLowPower(keepingAwakeShut: true, onBattery: true, tracker: hotNow,
                                  switches: LidSwitches(stayAwakeOnCharger: true, slowDownWhenHot: false)))
+check("heat: never slows the Mac on the charger, even shut and hot",
+      !LidRules.wantsLowPower(keepingAwakeShut: true, onBattery: false, tracker: hotNow, switches: lidOn))
 check("lid: docked only on power with an external display",
       LidRules.isDocked(onCharger: true, externalDisplay: true) && !LidRules.isDocked(onCharger: false, externalDisplay: true)
       && !LidRules.isDocked(onCharger: true, externalDisplay: false))
@@ -763,12 +796,73 @@ check("lid: a kill signal gives putting lid settings back its whole worst-case t
       Config.quitSignalGraceSeconds > Config.lidRestoreWorstSeconds)
 check("heat: once critical, too hot until cooled down",
       LidRules.tooHot(heat: .serious, tracker: tracker([(.critical, 0), (.serious, 5)]), now: hotStart.addingTimeInterval(5),
-                      switches: lidOn, slowDownSeconds: 300)
+                      switches: lidOn, slowDownSeconds: 300, onBattery: true)
       && !LidRules.tooHot(heat: .fair, tracker: tracker([(.critical, 0), (.fair, 10), (.normal, 200)]),
-                          now: hotStart.addingTimeInterval(200), switches: lidOn, slowDownSeconds: 300))
+                          now: hotStart.addingTimeInterval(200), switches: lidOn, slowDownSeconds: 300, onBattery: true))
 
 // Menu bar icon motion (B2)
 let iconBase = IconLook(screenLit: false, keyboardDark: 0, lock: nil, mark: .none)
+check("animations: today's look by default, and an unknown stored name falls back to it",
+      LockAnimationStyle.stored(nil) == .glassRings && LockAnimationStyle.stored("spiral") == .glassRings
+      && LockAnimationStyle.stored("iris") == .iris && IconAnimationStyle.stored(nil) == .lockDrop
+      && IconAnimationStyle.stored("none") == IconAnimationStyle.none
+      && Set(LockAnimationStyle.allCases.map(\.title)).count == LockAnimationStyle.allCases.count
+      && Set(IconAnimationStyle.allCases.map(\.title)).count == IconAnimationStyle.allCases.count)
+check("saved animation names stay the same (a rename would reset everyone's pick)",
+      LockAnimationStyle.allCases.map(\.rawValue) == ["glassRings", "iris", "curtain", "pulse", "fade", "none"]
+      && IconAnimationStyle.allCases.map(\.rawValue) == ["lockDrop", "fade", "none"])
+check("Pulse timings are shares of its run (the ring always plays)",
+      Config.pulseRingStartShare >= 0 && Config.pulseRingStartShare < 1
+      && Config.pulseGlowShare > 0 && Config.pulseGlowShare <= 1 && Config.simpleAnimationSeconds > 0)
+do {
+    let readmeText = (try? String(contentsOfFile: "README.md", encoding: .utf8)) ?? ""
+    check("the README gives the cover text's default and limit as the app has them",
+          readmeText.contains("| Text on the cover | \(Config.coverText) |")
+          && readmeText.contains("up to \(Config.coverTextMaxLength) characters"))
+}
+check("icon fade: the lock fades in with the keyboard on lock, and is gone after unlocking",
+      IconMotion.fading(iconBase, t: 0, locking: true).lock == nil
+      && IconMotion.fading(iconBase, t: 0.5, locking: true).lock?.alpha == 0.5
+      && IconMotion.fading(iconBase, t: 0.5, locking: true).keyboardDark == 0.5
+      && IconMotion.fading(iconBase, t: 1, locking: true).keyboardDark == 1
+      && IconMotion.fading(iconBase, t: 0.25, locking: false).lock?.alpha == 0.75
+      && IconMotion.fading(iconBase, t: 1, locking: false).lock == nil
+      && IconMotion.fading(iconBase, t: 1, locking: false).keyboardDark == 0)
+do {
+    var fader = IconAnimator()
+    fader.start(locking: true, style: .fade)
+    var frame = iconBase
+    for _ in 0..<200 where fader.running { frame = fader.step(0.05, base: iconBase) }
+    check("icon fade: the animator plays the chosen style to the end", !fader.running
+          && fader.style == .fade && frame.lock?.alpha == 1 && frame.lock?.offsetY == 0)
+    var midFade = IconAnimator()
+    midFade.start(locking: true, style: .fade)
+    let early = midFade.step(Config.menuIconLockSeconds / 4, base: iconBase)
+    check("icon fade: part-way it fades where it rests (it doesn't fall like Lock drop)",
+          early.lock?.offsetY == 0 && abs((early.lock?.alpha ?? 0) - 0.25) < 0.01)
+    var unfade = IconAnimator()
+    unfade.start(locking: false, style: .fade)
+    let midUnfade = unfade.step(Config.menuIconUnlockSeconds / 4, base: iconBase)
+    check("icon fade: unlocking fades out where it rests (it doesn't lift away like Lock drop)",
+          midUnfade.lock?.offsetY == 0 && midUnfade.lock?.shackleOpen == 0
+          && abs((midUnfade.lock?.alpha ?? 0) - 0.75) < 0.01)
+    var turned = IconAnimator()
+    turned.start(locking: true, style: .lockDrop)
+    _ = turned.step(Config.menuIconLockSeconds / 4, base: iconBase)
+    turned.start(locking: false, style: .fade)
+    check("icon: a motion turned around keeps the style it started with (no jump)",
+          turned.style == .lockDrop && turned.direction == -1 && turned.running)
+}
+check("cover text: one line, trimmed, at most the limit; empty means no words; none stored means the default",
+      CoverText.cleaned("  Back\nsoon  ") == "Back soon"
+      && CoverText.cleaned(String(repeating: "a", count: 99)).count == Config.coverTextMaxLength
+      && CoverText.shown("") == nil && CoverText.shown("   ") == nil
+      && CoverText.shown(nil) == Config.coverText && CoverText.shown("Hi") == "Hi"
+      && CoverText.typing("a\r\nb") == "a b" && CoverText.typing("Hi ") == "Hi "
+      && CoverText.cleaned("   " + String(repeating: "a", count: 60)).count == Config.coverTextMaxLength
+      && CoverText.typing(String(repeating: "a", count: 99)).count == Config.coverTextMaxLength
+      && CoverText.cleaned(String(repeating: "a", count: 59) + " b") == CoverText.cleaned(CoverText.cleaned(String(repeating: "a", count: 59) + " b"))
+      && Config.coverText.count <= Config.coverTextMaxLength)
 check("icon: the lock starts above the screen, open", (IconMotion.locking(iconBase, t: 0).lock?.offsetY ?? 0) <= -Config.menuIconDropHeight + 0.001
       && IconMotion.locking(iconBase, t: 0).lock?.shackleOpen == 1 && IconMotion.locking(iconBase, t: 0).keyboardDark == 0)
 check("icon: locking ends shut, resting, keyboard dark",
@@ -790,11 +884,12 @@ check("icon: the lock only falls downwards",
       stride(from: 0.0, to: 0.5, by: 0.05).allSatisfy {
           (IconMotion.locking(iconBase, t: $0).lock?.offsetY ?? 0) <= (IconMotion.locking(iconBase, t: $0 + 0.05).lock?.offsetY ?? 0)
       })
-func play(_ steps: [(Bool?, TimeInterval)]) -> (frames: [IconLook], animator: IconAnimator) {
+func play(_ steps: [(Bool?, TimeInterval)], style: IconAnimationStyle = .lockDrop)
+    -> (frames: [IconLook], animator: IconAnimator) {
     var animator = IconAnimator()
     var frames: [IconLook] = []
     for (start, seconds) in steps {
-        if let start { animator.start(locking: start) }
+        if let start { animator.start(locking: start, style: style) }
         var left = seconds
         while left > 0, animator.running {
             frames.append(animator.step(1 / 30, base: IconLook()))
@@ -858,6 +953,13 @@ check("icon: a warning or pause mark never shows during a motion (the lock is dr
       }())
 check("icon: both motions move smoothly (no jumps between frames)",
       biggestStep(play([(true, 5)]).frames) <= 0.5 && biggestStep(play([(false, 5)]).frames) <= 0.5)
+check("icon fade: ends exactly on the resting locked look, moves smoothly both ways, and turns around cleanly",
+      play([(true, 5)], style: .fade).frames.last == IconMotion.locking(IconLook(), t: 1)
+      && biggestStep(play([(true, 5)], style: .fade).frames) <= 0.5
+      && biggestStep(play([(false, 5)], style: .fade).frames) <= 0.5
+      && play([(true, 0.3), (false, 5)], style: .fade).frames.last?.lock == nil
+      && biggestStep(play([(true, 0.3), (false, 5)], style: .fade).frames) <= 0.5
+      && play([(true, 5), (false, 0.2), (true, 5)], style: .fade).frames.last == IconMotion.locking(IconLook(), t: 1))
 check("icon: unlocked is the plain outline",
       IconLook.current(locked: false, secureTyping: false, paused: false, autoLock: true, keepingAwake: false) == IconLook()
       && IconLook.current(locked: false, secureTyping: true, paused: false, autoLock: true, keepingAwake: false) == IconLook())
