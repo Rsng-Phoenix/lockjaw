@@ -14,7 +14,7 @@
   <img alt="License: GPL v3" src="https://img.shields.io/badge/license-GPL%20v3-blue">
   <img alt="macOS 14+" src="https://img.shields.io/badge/macOS-14%2B-000000?logo=apple&logoColor=white">
   <img alt="Apple Silicon and Intel" src="https://img.shields.io/badge/Apple%20Silicon%20%2B%20Intel-universal-555555">
-  <img alt="Version 1.0.3" src="https://img.shields.io/badge/version-1.0.3-4CC2FF">
+  <img alt="Version 1.0.4" src="https://img.shields.io/badge/version-1.0.4-4CC2FF">
   <img alt="Online only to check for updates" src="https://img.shields.io/badge/network-update%20check%20only-2EA44F">
 </p>
 
@@ -87,11 +87,14 @@ time it goes online is when you open **Check for Updates…** (see [Updating](#u
 curl -fsSL https://raw.githubusercontent.com/Rsng-Phoenix/lockjaw/main/install.sh | bash
 ```
 
-What the script does, step by step (it's [install.sh](install.sh), about 230 lines):
+What the script does, step by step (it's [install.sh](install.sh), about 250 lines):
 
 1. Checks it's a Mac with macOS 14 or newer, and that Lockjaw isn't running.
-2. Downloads `Lockjaw-macOS.zip` from this repository's latest release on GitHub.
-3. Checks the app's signature is complete and unchanged.
+2. Downloads `Lockjaw-macOS.zip` of the one version written in the script (`VERSION`), from
+   this repository's releases on GitHub.
+3. Checks the zip's SHA-256 against the one written in the script (`ZIP_SHA256`), then the
+   version and app ID inside, then the app's signature. Anything else is refused and nothing is
+   installed, so the command always installs exactly the version this repository names.
 4. Copies it to `/Applications` (or `~/Applications` if `/Applications` is not writable) and
    opens it.
 

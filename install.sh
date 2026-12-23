@@ -10,7 +10,12 @@ LEGACY_APP_NAME="KeyLock"
 LEGACY_BUNDLE_ID="io.github.rsng-phoenix.keylock"
 REPO="Rsng-Phoenix/lockjaw"
 ZIP_NAME="Lockjaw-macOS.zip"
-ZIP_URL="https://github.com/$REPO/releases/latest/download/$ZIP_NAME"
+# The one release this script installs, and the SHA-256 of its zip. Both change only with a
+# release, here in the repository: a different zip (another version, or a changed file) is
+# refused, never installed.
+VERSION="1.0.4"
+ZIP_SHA256="7a58f543330c6a7f768a22744610e73799039063cca3c84c14873d7df67682d3"
+ZIP_URL="https://github.com/$REPO/releases/download/v$VERSION/$ZIP_NAME"
 LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 WORK=""    # temporary download folder, removed on exit
 BUILT=""   # the app to install, set by get_app
@@ -22,11 +27,11 @@ usage() {
     cat <<EOF
 Installs $APP_NAME into /Applications (or ~/Applications when /Applications is not writable).
 
-One line, no clone needed (downloads the latest release):
+One line, no clone needed (installs $APP_NAME $VERSION, checked against its SHA-256):
   curl -fsSL https://raw.githubusercontent.com/$REPO/main/install.sh | bash
 
 From a clone of the repository:
-  ./install.sh               download and install the latest release (also used to update)
+  ./install.sh               download, check and install $APP_NAME $VERSION (also used to update)
   ./install.sh --source      build from source instead (needs the Xcode Command Line Tools)
   ./install.sh --uninstall   remove the app and its macOS permissions
 EOF
@@ -149,10 +154,19 @@ get_app() {
         "$src/build.sh" || fail "The build failed; nothing was installed."
         BUILT="$src/build/$APP_NAME.app"
     else
-        step "Downloading the latest release"
+        step "Downloading $APP_NAME $VERSION"
         curl -fL --progress-bar "$ZIP_URL" -o "$work/$ZIP_NAME" || fail "Download failed: $ZIP_URL"
+        local sum
+        sum="$(shasum -a 256 "$work/$ZIP_NAME" | awk '{print $1}')"
+        [[ "$sum" == "$ZIP_SHA256" ]] \
+            || fail "The download is not the $APP_NAME $VERSION release (its SHA-256 doesn't match); nothing was installed."
         ditto -x -k "$work/$ZIP_NAME" "$work" || fail "Could not unzip the download."
         [[ -d "$work/$APP_NAME.app" ]] || fail "The download did not contain $APP_NAME.app."
+        local plist="$work/$APP_NAME.app/Contents/Info.plist" version id
+        version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist" 2>/dev/null || true)"
+        id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$plist" 2>/dev/null || true)"
+        [[ "$version" == "$VERSION" && "$id" == "$BUNDLE_ID" ]] \
+            || fail "The download holds ${id:-an unknown app} ${version:-?}, not $APP_NAME $VERSION; nothing was installed."
         BUILT="$work/$APP_NAME.app"
     fi
 }
