@@ -18,6 +18,10 @@
   <img alt="Online only to check for updates" src="https://img.shields.io/badge/network-update%20check%20only-2EA44F">
 </p>
 
+https://github.com/user-attachments/assets/934e43f4-b2c9-4dc4-bbaa-8ad6cbdeb5ec
+
+<p align="center"><em>Animated demo. Turn the sound on for the voiceover.</em></p>
+
 ---
 
 ## Overview
