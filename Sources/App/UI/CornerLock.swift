@@ -66,11 +66,23 @@ final class CornerLock {
     }
 
     func show() {
-        guard centre != nil else { return }
-        panel.alphaValue = 0
+        guard centre != nil else {
+            log.notice("corner.skipped reason=no-screen")
+            return
+        }
         place()
+        panel.alphaValue = 1
         panel.orderFrontRegardless()
-        Glass.fade(panel, to: 1, duration: Config.cornerLockFadeIn)
+        // Fade in with Core Animation, not the window's own fade: that one pauses while any
+        // menu is open (it left the lock invisible), this one always runs.
+        if let layer = panel.contentView?.layer {
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.fromValue = 0
+            fade.toValue = 1
+            fade.duration = Config.cornerLockFadeIn
+            layer.add(fade, forKey: "fadeIn")
+        }
+        log.notice("corner.shown x=\(Int(self.panel.frame.minX), privacy: .public) y=\(Int(self.panel.frame.minY), privacy: .public) visible=\(self.panel.isVisible, privacy: .public) onActiveSpace=\(self.panel.isOnActiveSpace, privacy: .public)")
         halo.removeAllAnimations()
         guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
         let breathe = CABasicAnimation(keyPath: "opacity")
@@ -84,6 +96,7 @@ final class CornerLock {
     }
 
     func hide() {
+        if panel.isVisible { log.notice("corner.hidden") }
         halo.removeAllAnimations()
         panel.orderOut(nil)
     }

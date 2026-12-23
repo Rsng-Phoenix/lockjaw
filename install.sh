@@ -15,6 +15,8 @@ LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchS
 WORK=""    # temporary download folder, removed on exit
 BUILT=""   # the app to install, set by get_app
 REMOVE_FAILED=0   # set by remove_app when a copy could not be removed
+LID_FAILED=0      # set by remove_lid_rule when something could not be undone
+SUDOERS_DIR="/etc/sudoers.d"   # where lid-closed mode's rule lives
 
 usage() {
     cat <<EOF
@@ -36,6 +38,14 @@ fail() { printf '\033[31mERROR: %s\033[0m\n' "$*" >&2; exit 1; }
 remove_app() {
     local name="$1" dir
     for dir in "/Applications" "$HOME/Applications"; do
+        # Copies an interrupted in-app update left next to the app.
+        local extra
+        for extra in "$dir/$name.app.previous" "$dir/$name.app.new"; do
+            if [[ -d "$extra" ]] && ! rm -rf "$extra" 2>/dev/null; then
+                echo "Could not remove $extra (needs an administrator); remove it in Finder." >&2
+                REMOVE_FAILED=1
+            fi
+        done
         [[ -d "$dir/$name.app" ]] || continue
         [[ -x "$LSREGISTER" ]] && "$LSREGISTER" -u "$dir/$name.app" >/dev/null 2>&1 || true
         if rm -rf "$dir/$name.app" 2>/dev/null; then
@@ -57,7 +67,47 @@ legacy_installed() {
     [[ -d "/Applications/$LEGACY_APP_NAME.app" || -d "$HOME/Applications/$LEGACY_APP_NAME.app" ]]
 }
 
+# Lid-closed mode leaves one sudoers rule per account; a crash may also have left system
+# sleep off. Both are undone here (asks for the admin password only if there is something).
+remove_lid_rule() {
+    local rule="$SUDOERS_DIR/lockjaw-$(id -u)"
+    local LEGACY_RULE="$SUDOERS_DIR/lockjaw"   # an early test build's shared name
+    local sleep_off low_power
+    # Records with nothing to undo on the system: a crash's brightness (the next start would
+    # have put it back; there is none now) and a sleep owed after an update.
+    defaults delete "$BUNDLE_ID" dimmedBrightness 2>/dev/null || true
+    defaults delete "$BUNDLE_ID" dimmedDisplay 2>/dev/null || true
+    defaults delete "$BUNDLE_ID" sleepOwedAfterUpdate 2>/dev/null || true
+    defaults delete "$BUNDLE_ID" updateExpectedVersion 2>/dev/null || true
+    sleep_off="$(defaults read "$BUNDLE_ID" sleepDisabledByLockjaw 2>/dev/null || echo 0)"
+    low_power="$(defaults read "$BUNDLE_ID" lowPowerSourceByLockjaw 2>/dev/null || true)"
+    [[ -f "$rule" || -f "$LEGACY_RULE" || "$sleep_off" == "1" || -n "$low_power" ]] || return 0
+    step "Removing its lid-closed rule"
+    if [[ "$low_power" == "c" || "$low_power" == "b" ]]; then
+        if sudo /usr/bin/pmset "-$low_power" lowpowermode 0; then
+            defaults delete "$BUNDLE_ID" lowPowerSourceByLockjaw 2>/dev/null || true
+        else
+            echo "Run: sudo pmset -$low_power lowpowermode 0"; LID_FAILED=1
+        fi
+    fi
+    if [[ "$sleep_off" == "1" ]]; then
+        if sudo /usr/bin/pmset -a disablesleep 0; then
+            defaults delete "$BUNDLE_ID" sleepDisabledByLockjaw 2>/dev/null || true
+        else
+            echo "Run: sudo pmset -a disablesleep 0"; LID_FAILED=1
+        fi
+    fi
+    local file
+    for file in "$rule" "$LEGACY_RULE"; do
+        if [[ -f "$file" ]]; then
+            sudo /bin/rm -f "$file" || { echo "Run: sudo rm -f $file"; LID_FAILED=1; }
+        fi
+    done
+    return 0
+}
+
 uninstall() {
+    remove_lid_rule
     step "Removing $APP_NAME"
     remove_app "$APP_NAME"
     remove_app "$LEGACY_APP_NAME"
@@ -66,7 +116,11 @@ uninstall() {
     reset_permissions "$LEGACY_BUNDLE_ID"
     if (( REMOVE_FAILED )); then
         echo "Partly uninstalled: remove the app(s) named above in Finder."
-    else
+    fi
+    if (( LID_FAILED )); then
+        echo "Partly uninstalled: run the command(s) shown above to finish."
+    fi
+    if (( ! REMOVE_FAILED && ! LID_FAILED )); then
         echo "Uninstalled."
     fi
     echo "If you turned on \"Open $APP_NAME when I log in\", macOS drops it with the app;"
@@ -129,7 +183,8 @@ main() {
 
     if [[ "$mode" == "uninstall" ]]; then
         uninstall
-        exit "$REMOVE_FAILED"   # 1 when a copy could not be removed
+        (( REMOVE_FAILED || LID_FAILED )) && exit 1   # partly uninstalled
+        exit 0
     fi
 
     local built dest

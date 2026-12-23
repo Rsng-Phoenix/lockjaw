@@ -16,6 +16,12 @@ final class IdleWatcher {
     private var source: CFRunLoopSource?
     private var timer: Timer?
     private var lastRealInput = ProcessInfo.processInfo.systemUptime
+    private var lastAnyRealInput: TimeInterval = 0
+
+    /// When the real pointer or keyboard was last used, pointer moves included whatever the
+    /// setting says (uptime seconds). Needs Input Monitoring: without it, real and agents'
+    /// pointer moves can't be told apart, so none count (0).
+    var lastRealActivity: TimeInterval { tap != nil ? lastAnyRealInput : 0 }
 
     func start() {
         createTapIfAllowed()
@@ -82,9 +88,10 @@ final class IdleWatcher {
             if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
             return
         }
-        if IdleRules.counts(raw, mouseMovementCounts: mouseMovementCounts()),
-           InputRules.isHardware(sourcePID: event.getIntegerValueField(.eventSourceUnixProcessID)) {
-            lastRealInput = ProcessInfo.processInfo.systemUptime
-        }
+        guard IdleRules.listenedTypes.contains(raw),
+              InputRules.isHardware(sourcePID: event.getIntegerValueField(.eventSourceUnixProcessID)) else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        lastAnyRealInput = now
+        if IdleRules.counts(raw, mouseMovementCounts: mouseMovementCounts()) { lastRealInput = now }
     }
 }

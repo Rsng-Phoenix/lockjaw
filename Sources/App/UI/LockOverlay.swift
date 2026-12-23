@@ -8,6 +8,9 @@ import AppKit
 ///   and the glass band and rings spread out past the corners.
 /// When each part runs comes from LockTimeline / UnlockTimeline. With macOS "Reduce
 /// motion" on, both become a short, gentle fade.
+/// That is the "Glass rings" style; Settings → Look also offers Iris (a glass circle closes to
+/// the centre, opens on unlock), Curtain (a glass sheet slides down, up on unlock), Pulse (one
+/// ring of light from the centre), Fade and None.
 final class LockOverlay {
     /// Spreading out: fast start, long gentle finish. Closing in: slow at the edges, faster
     /// towards the centre, like water drawing in.
@@ -40,6 +43,11 @@ final class LockOverlay {
 
     /// corner: where the corner lock sits (screen coordinates), or nil when it is off.
     func playUnlock(from corner: NSPoint?) {
+        let style = AppSettings.shared.lockAnimation
+        guard style == .glassRings else {
+            playSimple(style, locking: false)
+            return
+        }
         let timeline = UnlockTimeline(flies: corner != nil)
         play(duration: timeline.end) { canvas, screen, glass in
             let size = screen.frame.size
@@ -58,6 +66,12 @@ final class LockOverlay {
     /// glow reaches the corner (or when the pulse ends without one), so the corner lock
     /// appears exactly where and when the glow arrives.
     func playLock(toward corner: NSPoint?, landed: @escaping () -> Void) {
+        let style = AppSettings.shared.lockAnimation
+        guard style == .glassRings else {
+            let seconds = playSimple(style, locking: true)
+            DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: landed)
+            return
+        }
         let timeline = LockTimeline(flies: corner != nil)
         play(duration: timeline.end) { canvas, screen, glass in
             let size = screen.frame.size
@@ -81,10 +95,42 @@ final class LockOverlay {
         NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     }
 
-    private func play(duration: TimeInterval,
+    /// The styles other than Glass rings; gives how long it runs (when the corner lock appears).
+    @discardableResult
+    private func playSimple(_ style: LockAnimationStyle, locking: Bool) -> TimeInterval {
+        let seconds = Config.simpleAnimationSeconds
+        switch style {
+        case .none:
+            stop(reason: "style-none")
+            return 0
+        case .fade:
+            play(duration: Config.reducedMotionSeconds, fadeOnly: true) { _, _, _ in }
+            return Config.reducedMotionSeconds
+        case .iris:
+            play(duration: seconds) { canvas, screen, glass in
+                self.drawIris(glass, on: canvas, size: screen.frame.size, locking: locking, duration: seconds)
+            }
+        case .curtain:
+            play(duration: seconds) { canvas, screen, glass in
+                self.drawCurtain(glass, on: canvas, size: screen.frame.size, locking: locking, duration: seconds)
+            }
+        case .glassRings:
+            assertionFailure("Glass rings is played by playLock / playUnlock themselves")
+            return 0
+        case .pulse:
+            play(duration: seconds, withGlass: false) { canvas, screen, _ in
+                self.drawPulse(on: canvas, size: screen.frame.size, duration: seconds)
+            }
+        }
+        return reduceMotion ? Config.reducedMotionSeconds : seconds
+    }
+
+    /// `withGlass` false: no live blur is made (the style draws only light).
+    private func play(duration: TimeInterval, fadeOnly: Bool = false, withGlass: Bool = true,
                       draw: @escaping (_ canvas: CALayer, _ screen: NSScreen, _ glass: CAShapeLayer) -> Void) {
         panels.forEach { $0.orderOut(nil) }
-        let total = reduceMotion ? Config.reducedMotionSeconds : duration
+        let fadeOnly = fadeOnly || reduceMotion
+        let total = fadeOnly ? Config.reducedMotionSeconds : duration
         panels = NSScreen.screens.map { screen in
             let panel = Glass.panel(size: screen.frame.size)
             panel.ignoresMouseEvents = true
@@ -95,7 +141,7 @@ final class LockOverlay {
             // The glass view goes underneath; the rings, glow and edges are drawn on top in
             // a layer-hosting view of their own. (Layers added by hand to a view that also has
             // subviews are dropped by AppKit, which made the whole animation disappear.)
-            let glass = reduceMotion ? nil : addGlass(to: root)
+            let glass = fadeOnly ? nil : withGlass ? addGlass(to: root) : CAShapeLayer()
             let canvas = addCanvas(to: root)
             if let glass {
                 draw(canvas, screen, glass)
@@ -362,6 +408,97 @@ final class LockOverlay {
                          duration: timeline.pulseEnd - timeline.pulseStart,
                          timing: CAMediaTimingFunction(name: .easeOut), opacity: [0, 1, 0],
                          keyTimes: [0, 0.3, 1])
+        }
+    }
+
+    // MARK: Iris, Curtain, Pulse
+
+    /// Shows the glass through a mask that changes from `from` to `to`, with a lit `edge` line
+    /// moving from `edgeFrom` to `edgeTo`; both fade out at the end.
+    private func animateGlass(_ glass: CAShapeLayer, from: CGPath, to: CGPath, edge: CAShapeLayer,
+                              edgeFrom: CGPath, edgeTo: CGPath, on canvas: CALayer,
+                              locking: Bool, duration: TimeInterval) {
+        func group(_ fromValue: CGPath, _ toValue: CGPath) -> CAAnimationGroup {
+            let move = CABasicAnimation(keyPath: "path")
+            move.fromValue = fromValue
+            move.toValue = toValue
+            move.timingFunction = locking ? Self.closing : Self.spreading
+            let fade = CAKeyframeAnimation(keyPath: "opacity")
+            fade.values = [0, 1, 1, 0]
+            fade.keyTimes = [0, 0.08, 0.8, 1]
+            let both = CAAnimationGroup()
+            both.animations = [move, fade]
+            both.duration = duration
+            both.fillMode = .backwards
+            return both
+        }
+        glass.fillRule = .evenOdd
+        glass.add(group(from, to), forKey: "glass")
+        edge.opacity = 0
+        canvas.addSublayer(edge)
+        edge.add(group(edgeFrom, edgeTo), forKey: "edge")
+    }
+
+    private func edgeLayer(size: CGSize) -> CAShapeLayer {
+        let edge = CAShapeLayer()
+        edge.frame = CGRect(origin: .zero, size: size)
+        edge.fillColor = nil
+        edge.strokeColor = NSColor.white.withAlphaComponent(Config.glassOuterEdgeAlpha).cgColor
+        edge.lineWidth = Config.glassEdgeWidth
+        return edge
+    }
+
+    /// Iris: the glass covers all but a circle; the circle shrinks to the centre on lock (the
+    /// screen fills with glass) and grows from it on unlock.
+    private func drawIris(_ glass: CAShapeLayer, on canvas: CALayer, size: CGSize, locking: Bool,
+                          duration: TimeInterval) {
+        let centre = CGPoint(x: size.width / 2, y: size.height / 2)
+        let far = coverRadius(size)
+        func circle(_ radius: CGFloat) -> CGPath {
+            let r = max(radius, 0.5)
+            return CGPath(ellipseIn: CGRect(x: centre.x - r, y: centre.y - r, width: r * 2, height: r * 2), transform: nil)
+        }
+        func covered(_ radius: CGFloat) -> CGPath {
+            let path = CGMutablePath()
+            path.addRect(CGRect(origin: .zero, size: size))
+            path.addPath(circle(radius))
+            return path
+        }
+        let (start, end): (CGFloat, CGFloat) = locking ? (far, 0) : (0, far)
+        animateGlass(glass, from: covered(start), to: covered(end), edge: edgeLayer(size: size),
+                     edgeFrom: circle(start), edgeTo: circle(end), on: canvas, locking: locking, duration: duration)
+    }
+
+    /// Curtain: a glass sheet slides down from the top on lock, and back up on unlock.
+    private func drawCurtain(_ glass: CAShapeLayer, on canvas: CALayer, size: CGSize, locking: Bool,
+                             duration: TimeInterval) {
+        func sheet(_ height: CGFloat) -> CGPath {
+            CGPath(rect: CGRect(x: 0, y: size.height - height, width: size.width, height: height), transform: nil)
+        }
+        func line(_ height: CGFloat) -> CGPath {
+            let path = CGMutablePath()
+            path.move(to: CGPoint(x: 0, y: size.height - height))
+            path.addLine(to: CGPoint(x: size.width, y: size.height - height))
+            return path
+        }
+        let (start, end): (CGFloat, CGFloat) = locking ? (0, size.height) : (size.height, 0)
+        animateGlass(glass, from: sheet(start), to: sheet(end), edge: edgeLayer(size: size),
+                     edgeFrom: line(start), edgeTo: line(end), on: canvas, locking: locking, duration: duration)
+    }
+
+    /// Pulse: one soft ring of light spreads from the centre, after a glow there.
+    private func drawPulse(on canvas: CALayer, size: CGSize, duration: TimeInterval) {
+        let centre = CGPoint(x: size.width / 2, y: size.height / 2)
+        for layer in glowingDot(radius: Config.pulseRadius, centre: centre, alpha: 0.85) {
+            canvas.addSublayer(layer)
+            animateScale(layer, from: 0.3, to: 1.4, delay: 0, duration: duration * Config.pulseGlowShare,
+                         timing: CAMediaTimingFunction(name: .easeOut), opacity: [0, 1, 0], keyTimes: [0, 0.3, 1])
+        }
+        for layer in ring(index: 0, of: 1, radius: coverRadius(size), centre: centre) {
+            canvas.addSublayer(layer)
+            let start = duration * Config.pulseRingStartShare
+            animateScale(layer, from: 0.01, to: 1, delay: start, duration: duration - start,
+                         timing: Self.spreading, opacity: [0, 1, 0.7, 0], keyTimes: [0, 0.08, 0.6, 1])
         }
     }
 
