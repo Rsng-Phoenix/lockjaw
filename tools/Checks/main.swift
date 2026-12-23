@@ -1093,6 +1093,17 @@ check("update addresses point at the installer's repository",
       } == true)
 check("the app downloads the zip install.sh downloads", installerValue("ZIP_NAME") == Config.releaseZipName)
 let installerText = (try? String(contentsOfFile: "install.sh", encoding: .utf8)) ?? ""
+check("install.sh installs the version this repository is (pinned, with a real SHA-256, never \"latest\")",
+      { () -> Bool in
+          let lines = installerText.components(separatedBy: "\n")
+          func setting(_ name: String) -> String {
+              lines.first { $0.hasPrefix("\(name)=\"") }.map { String($0.dropFirst(name.count + 2).dropLast()) } ?? ""
+          }
+          return setting("VERSION") == plist?["CFBundleShortVersionString"] as? String
+              && setting("ZIP_SHA256").range(of: #"^[0-9a-f]{64}$"#, options: .regularExpression) != nil
+              && installerText.contains(#"ZIP_URL="https://github.com/$REPO/releases/download/v$VERSION/$ZIP_NAME""#)
+              && !installerText.contains("releases/latest")
+      }())
 do {
     let plist = NSDictionary(contentsOfFile: "Resources/Info.plist")
     let minimum = plist?["LSMinimumSystemVersion"] as? String
@@ -1430,6 +1441,65 @@ let removedApp = removeAppTrial()
 let stuckLeftover = removeAppTrial(stuck: 1)
 let stuckApp = removeAppTrial(stuck: 0)
 let onlyLeftovers = removeAppTrial(withoutApp: true)   // after exit 5: the app itself is gone
+
+/// The pinned release in install.sh: `VERSION="…"` and `ZIP_SHA256="…"`.
+func installerSetting(_ name: String) -> String {
+    installerText.components(separatedBy: "\n").first { $0.hasPrefix("\(name)=\"") }
+        .map { String($0.dropFirst(name.count + 2).dropLast()) } ?? ""
+}
+/// install.sh's download step (release mode) on a zip made here, with curl standing in: what
+/// it installs, or that it refused. `zipVersion`/`zipID` go inside the app; `pinSum` false
+/// pins a checksum that isn't the zip's.
+func getAppTrial(zipVersion: String, zipID: String = Config.bundleID, pinSum: Bool = true)
+    -> (built: Bool, failed: Bool) {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("lockjaw-getapp-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let contents = root.appendingPathComponent("src/Lockjaw.app/Contents")
+    let work = root.appendingPathComponent("work")
+    try? FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
+    try? FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
+    let plist = ["CFBundleShortVersionString": zipVersion, "CFBundleIdentifier": zipID] as NSDictionary
+    plist.write(to: contents.appendingPathComponent("Info.plist"), atomically: true)
+    let zip = root.appendingPathComponent("release.zip")
+    runTool("/usr/bin/ditto", ["-c", "-k", "--keepParent", root.appendingPathComponent("src/Lockjaw.app").path, zip.path])
+    let sum = sha256Hex(of: zip)
+    let log = root.appendingPathComponent("log")
+    let script = """
+    set -euo pipefail
+    export PATH='\(stubBin.path)':"$PATH"
+    APP_NAME=Lockjaw; BUNDLE_ID='\(Config.bundleID)'; VERSION='\(installerSetting("VERSION"))'
+    ZIP_NAME=Lockjaw-macOS.zip; ZIP_URL=x; ZIP_SHA256='\(pinSum ? sum : String(repeating: "0", count: 64))'; BUILT=""
+    step() { :; }
+    fail() { echo "failed" > '\(log.path)'; exit 1; }
+    curl() { local out=""; while [ $# -gt 0 ]; do [ "$1" = "-o" ] && out="$2"; shift; done; cp '\(zip.path)' "$out"; }
+    \(installerFunction("get_app"))
+    get_app release '\(work.path)'
+    echo "built $BUILT" > '\(log.path)'
+
+    """
+    runInstallerTrial(script)
+    let text = (try? String(contentsOf: log, encoding: .utf8)) ?? ""
+    return (text.hasPrefix("built ") && text.contains("Lockjaw.app"), text.hasPrefix("failed"))
+}
+func sha256Hex(of file: URL) -> String {
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/usr/bin/shasum")
+    process.arguments = ["-a", "256", file.path]
+    let pipe = Pipe()
+    process.standardOutput = pipe
+    guard (try? process.run()) != nil else { return "" }
+    process.waitUntilExit()
+    let out = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+    return String(out.prefix(64))
+}
+let pinned = installerSetting("VERSION")
+let rightZip = getAppTrial(zipVersion: pinned)
+let otherZip = getAppTrial(zipVersion: pinned, pinSum: false)
+let olderInside = getAppTrial(zipVersion: "1.0.0")
+let otherApp = getAppTrial(zipVersion: pinned, zipID: "com.example.other")
+check("the install command takes only the pinned zip: right checksum, version and app ID, nothing else",
+      rightZip.built && !rightZip.failed && otherZip.failed && !otherZip.built
+      && olderInside.failed && !olderInside.built && otherApp.failed && !otherApp.built)
 check("no install.sh trial reached a real system tool (sudo, defaults, tccutil, pmset…), and each ran sandboxed",
       !trialSandboxFailed && !FileManager.default.fileExists(atPath: stubBin.appendingPathComponent("reached").path))
 try? FileManager.default.removeItem(at: stubBin)

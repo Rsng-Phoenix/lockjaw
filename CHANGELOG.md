@@ -2,7 +2,7 @@
 
 All notable changes to Lockjaw. Dates are in the form YYYY-MM-DD.
 
-## Unreleased
+## 1.0.4 — 2026-12-23
 
 ### Added
 - **Update from inside the app.** Check for Updates… asks GitHub for the latest release;
